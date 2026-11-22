@@ -237,8 +237,10 @@ def balance_stream(stream_id: str):
 
 @export
 def change_close_time(stream_id: str, new_close_time: str):
-    new_close_time = strptime_ymdhms(new_close_time)
+    set_close_time(stream_id, strptime_ymdhms(new_close_time), allow_extension=True)
 
+
+def set_close_time(stream_id: str, new_close_time: datetime.datetime, allow_extension: bool):
     assert streams[stream_id, STATUS_KEY], "Stream does not exist."
     assert streams[stream_id, STATUS_KEY] == STREAM_ACTIVE, "Stream is not active."
 
@@ -247,6 +249,9 @@ def change_close_time(stream_id: str, new_close_time: str):
     begins = streams[stream_id, BEGIN_KEY]
 
     assert ctx.caller == sender, "Only sender can change the close time of a stream."
+
+    if not allow_extension and streams[stream_id, CLOSE_KEY] < now:
+        return
 
     if new_close_time <= now:
         streams[stream_id, CLOSE_KEY] = now
@@ -299,7 +304,7 @@ def finalize_stream(stream_id: str):
 
 @export
 def close_balance_finalize(stream_id: str):
-    change_close_time(stream_id=stream_id, new_close_time=str(now))
+    set_close_time(stream_id, now, allow_extension=False)
     balance_finalize(stream_id=stream_id)
 
 

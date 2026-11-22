@@ -182,6 +182,72 @@ class TestXSC003StreamingToken(unittest.TestCase):
 
         self.assertEqual(self.currency.streams[stream_id, "status"], "finalized")
 
+    def test_closing_an_expired_stream_does_not_extend_accrual(self):
+        begins = self.create_date(2023, 1, 1)
+        closes = self.create_date(2023, 1, 1, hour=1)
+        settled_at = self.create_date(2023, 1, 1, hour=2)
+        self.currency.balances["alice"] = 7200
+        stream_id = self.currency.create_stream(
+            receiver="bob",
+            rate=1,
+            begins=str(begins),
+            closes=str(closes),
+            signer="alice",
+        )
+
+        self.currency.close_balance_finalize(
+            stream_id=stream_id,
+            signer="alice",
+            environment={"now": settled_at},
+        )
+
+        self.assertEqual(self.currency.balances["bob"], 3600)
+        self.assertEqual(self.currency.streams[stream_id, "closes"], closes)
+        self.assertEqual(self.currency.streams[stream_id, "status"], "finalized")
+
+    def test_closing_a_live_stream_records_the_close_and_pays_accrual(self):
+        for day, close_hour in ((1, 1), (2, 2)):
+            with self.subTest(close_hour=close_hour):
+                begins = self.create_date(2023, 1, day)
+                closes = self.create_date(2023, 1, day, hour=close_hour)
+                settled_at = self.create_date(2023, 1, day, hour=1)
+                self.currency.balances["alice"] = 7200
+                self.currency.balances["bob"] = 0
+                stream_id = self.currency.create_stream(
+                    receiver="bob", rate=1, begins=str(begins), closes=str(closes),
+                    signer="alice",
+                )
+
+                result = self.currency.close_balance_finalize(
+                    stream_id=stream_id,
+                    signer="alice",
+                    environment={"now": settled_at},
+                    return_full_output=True,
+                )
+
+                self.assertEqual(result["status_code"], 0)
+                self.assertEqual(result["events"][0]["event"], "StreamCloseChange")
+                self.assertEqual(self.currency.balances["bob"], 3600)
+                self.assertEqual(self.currency.streams[stream_id, "closes"], settled_at)
+
+    def test_sender_can_explicitly_extend_close_time(self):
+        begins = self.create_date(2023, 1, 1)
+        closes = self.create_date(2023, 1, 1, hour=1)
+        new_close = self.create_date(2023, 1, 1, hour=3)
+        stream_id = self.currency.create_stream(
+            receiver="bob", rate=1, begins=str(begins), closes=str(closes),
+            signer="alice",
+        )
+
+        self.currency.change_close_time(
+            stream_id=stream_id,
+            new_close_time=str(new_close),
+            signer="alice",
+            environment={"now": self.create_date(2023, 1, 1, hour=2)},
+        )
+
+        self.assertEqual(self.currency.streams[stream_id, "closes"], new_close)
+
     def test_change_close_time_clamps_to_begin(self):
         sender = "alice"
         begins = self.create_date(2023, 1, 10)
