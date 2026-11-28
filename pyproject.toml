@@ -9,8 +9,8 @@ requires-python = ">=3.14,<3.15"
 # The reference suites run contracts on the Contracting VM; XSC002 also imports
 # the SDK's wallet helper.
 dependencies = [
-    "xian-tech-contracting>=1.1.4,<2",
-    "xian-tech-py>=0.5.3,<0.6",
+    "xian-tech-contracting>=1.2.0,<2",
+    "xian-tech-py>=0.6.0,<0.7",
 ]
 
 [dependency-groups]

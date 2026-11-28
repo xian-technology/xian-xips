@@ -41,6 +41,16 @@ That hook should:
 - write the allowance into the token's approvals state
 - emit the token's normal `Approve` event
 
+XSC002 uses an Ed25519 signature. The hybrid account VM rejects that
+signature for an enrolled owner. Strict account policy disables this
+signature path for every owner. On a registry-enabled chain, check the
+committed account policy inside the token's `approve_from_authorizer`
+before changing an allowance, even when the caller is the configured
+authorizer. Allow the legacy callback only when the owner has no
+`_accounts.records` entry and the policy is absent or version 1.
+Protected owners can approve a spender through their own hybrid-signed
+transaction. Existing allowances follow the token's usual revocation rules.
+
 ## Message Format
 
 The signed message is newline-separated and versioned:
