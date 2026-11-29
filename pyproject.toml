@@ -10,7 +10,7 @@ requires-python = ">=3.14,<3.15"
 # the SDK's wallet helper.
 dependencies = [
     "xian-tech-contracting>=1.2.0,<2",
-    "xian-tech-py>=0.6.0,<0.7",
+    "xian-tech-py>=0.6.0,<0.8",
 ]
 
 [dependency-groups]
