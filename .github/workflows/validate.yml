@@ -20,6 +20,11 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: Install uv and audit locked Python dependencies
+        run: |
+          python -m pip install uv==0.13.10
+          uv audit --frozen
+
       - name: Validate standards layout
         run: |
           python - <<'PY'
