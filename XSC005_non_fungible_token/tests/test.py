@@ -4,7 +4,7 @@ from pathlib import Path
 
 from contracting.local import ContractingClient
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).absolute().parents[1]
 CHECKER_PATH = ROOT / "XSC0005.py"
 REFERENCE_PATH = ROOT / "XSC0005_nft.py"
 
@@ -340,6 +340,28 @@ class TestXSC005(unittest.TestCase):
         self.assertEqual(self.currency.balance_of(address=self.alice), 95)
         self.assertEqual(self.currency.balance_of(address=self.creator), 999005)
         self.assertEqual(self.currency.balance_of(address=self.bob), 900)
+        self.assertEqual(self.nft.listing_info(token_id="pixel-1")["seller"], "")
+
+    def test_marketplace_purchase_pays_a_full_royalty(self):
+        self.mint_inline(royalty_bps=10000)
+        self.currency.transfer(amount=100, to=self.bob, signer=self.operator)
+        self.currency.approve(amount=100, to="con_xsc005_nft", signer=self.bob)
+        original_royalty_balance = self.currency.balance_of(address=self.creator)
+        self.nft.list_for_sale(
+            token_id="pixel-1",
+            currency_contract="currency",
+            price=100,
+            signer=self.alice,
+        )
+
+        self.nft.buy(token_id="pixel-1", signer=self.bob)
+
+        self.assertEqual(self.nft.owner_of(token_id="pixel-1"), self.bob)
+        self.assertEqual(self.currency.balance_of(address=self.alice), 0)
+        self.assertEqual(
+            self.currency.balance_of(address=self.creator), original_royalty_balance + 100,
+        )
+        self.assertEqual(self.currency.balance_of(address=self.bob), 0)
         self.assertEqual(self.nft.listing_info(token_id="pixel-1")["seller"], "")
 
     def test_like_and_ownership_proof_are_authenticated(self):
