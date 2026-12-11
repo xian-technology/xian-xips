@@ -69,7 +69,8 @@ Streams use a deterministic `stream_id`.
 Accrual is lazy. Nothing runs between blocks. The amount due is calculated when
 `balance_stream` or one of the convenience helpers is executed in a later block.
 `close_balance_finalize` settles an already-ended stream through its existing
-close time.
+close time. `balance_finalize` can finalize a closed, fully paid stream without
+issuing another payment. A changed close time cannot precede the stream's start.
 
 ## Event Expectations
 

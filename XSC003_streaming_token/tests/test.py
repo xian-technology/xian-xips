@@ -1,5 +1,6 @@
 import datetime
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 from contracting.local import ContractingClient
@@ -189,7 +190,7 @@ class TestXSC003StreamingToken(unittest.TestCase):
         self.currency.balances["alice"] = 7200
         stream_id = self.currency.create_stream(
             receiver="bob",
-            rate=1,
+            rate=Decimal("0.0001"),
             begins=str(begins),
             closes=str(closes),
             signer="alice",
@@ -201,8 +202,27 @@ class TestXSC003StreamingToken(unittest.TestCase):
             environment={"now": settled_at},
         )
 
-        self.assertEqual(self.currency.balances["bob"], 3600)
+        self.assertEqual(str(self.currency.balances["bob"]), "0.36")
         self.assertEqual(self.currency.streams[stream_id, "closes"], closes)
+        self.assertEqual(self.currency.streams[stream_id, "status"], "finalized")
+
+    def test_balance_finalize_accepts_an_already_settled_stream(self):
+        begins = self.create_date(2023, 1, 1)
+        closes = self.create_date(2023, 1, 1, hour=1)
+        self.currency.balances["alice"] = 3600
+        stream_id = self.currency.create_stream(
+            receiver="bob", rate=1, begins=str(begins), closes=str(closes),
+            signer="alice",
+        )
+        self.currency.balance_stream(
+            stream_id=stream_id, signer="bob", environment={"now": closes},
+        )
+
+        self.currency.balance_finalize(
+            stream_id=stream_id, signer="bob", environment={"now": closes},
+        )
+
+        self.assertEqual(self.currency.balances["bob"], 3600)
         self.assertEqual(self.currency.streams[stream_id, "status"], "finalized")
 
     def test_closing_a_live_stream_records_the_close_and_pays_accrual(self):
@@ -262,14 +282,33 @@ class TestXSC003StreamingToken(unittest.TestCase):
             signer=sender,
         )
 
-        self.currency.change_close_time(
-            stream_id=stream_id,
-            new_close_time=str(earlier),
-            signer=sender,
-            environment={"now": self.create_date(2023, 1, 1)},
+        for day in (1, 6):
+            with self.subTest(day=day):
+                self.currency.change_close_time(
+                    stream_id=stream_id,
+                    new_close_time=str(earlier),
+                    signer=sender,
+                    environment={"now": self.create_date(2023, 1, day)},
+                )
+
+                self.assertEqual(self.currency.streams[stream_id, "closes"], begins)
+
+    def test_finalize_legacy_close_before_start_without_accruing(self):
+        begins = self.create_date(2023, 1, 10)
+        closes = self.create_date(2023, 1, 20)
+        previous_close = self.create_date(2023, 1, 6)
+        stream_id = self.currency.create_stream(
+            receiver="bob", rate=1, begins=str(begins), closes=str(closes),
+            signer="alice",
+        )
+        self.currency.streams[stream_id, "closes"] = previous_close
+
+        self.currency.balance_finalize(
+            stream_id=stream_id, signer="alice", environment={"now": previous_close},
         )
 
-        self.assertEqual(self.currency.streams[stream_id, "closes"], begins)
+        self.assertEqual(self.currency.streams[stream_id, "claimed"], 0)
+        self.assertEqual(self.currency.streams[stream_id, "status"], "finalized")
 
     def test_receiver_can_forfeit_stream(self):
         sender = "alice"

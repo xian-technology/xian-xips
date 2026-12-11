@@ -210,12 +210,7 @@ def balance_stream(stream_id: str):
 
     assert ctx.caller in [sender, receiver], "Only sender or receiver can balance a stream."
 
-    closes = streams[stream_id, CLOSE_KEY]
-    begins = streams[stream_id, BEGIN_KEY]
-    rate = streams[stream_id, RATE_KEY]
-    claimed = streams[stream_id, CLAIMED_KEY]
-
-    outstanding_balance = calc_outstanding_balance(begins, closes, rate, claimed)
+    outstanding_balance = calc_outstanding_balance(stream_id)
     assert outstanding_balance > 0, "No amount due on this stream."
 
     claimable_amount = calc_claimable_amount(outstanding_balance, sender)
@@ -253,12 +248,7 @@ def set_close_time(stream_id: str, new_close_time: datetime.datetime, allow_exte
     if not allow_extension and streams[stream_id, CLOSE_KEY] < now:
         return
 
-    if new_close_time <= now:
-        streams[stream_id, CLOSE_KEY] = now
-    elif new_close_time < begins:
-        streams[stream_id, CLOSE_KEY] = begins
-    else:
-        streams[stream_id, CLOSE_KEY] = new_close_time
+    streams[stream_id, CLOSE_KEY] = max(now, begins, new_close_time)
 
     StreamCloseChangeEvent(
         {
@@ -280,15 +270,8 @@ def finalize_stream(stream_id: str):
 
     assert ctx.caller in [sender, receiver], "Only sender or receiver can finalize a stream."
 
-    begins = streams[stream_id, BEGIN_KEY]
-    closes = streams[stream_id, CLOSE_KEY]
-    rate = streams[stream_id, RATE_KEY]
-    claimed = streams[stream_id, CLAIMED_KEY]
-
-    assert closes <= now, "Stream has not closed yet."
-
-    outstanding_balance = calc_outstanding_balance(begins, closes, rate, claimed)
-    assert outstanding_balance == 0, "Stream has outstanding balance."
+    assert streams[stream_id, CLOSE_KEY] <= now, "Stream has not closed yet."
+    assert calc_outstanding_balance(stream_id) == 0, "Stream has outstanding balance."
 
     streams[stream_id, STATUS_KEY] = STREAM_FINALIZED
 
@@ -310,7 +293,11 @@ def close_balance_finalize(stream_id: str):
 
 @export
 def balance_finalize(stream_id: str):
-    balance_stream(stream_id=stream_id)
+    if (
+        streams[stream_id, STATUS_KEY] == STREAM_ACTIVE
+        and calc_outstanding_balance(stream_id) > 0
+    ):
+        balance_stream(stream_id=stream_id)
     finalize_stream(stream_id=stream_id)
 
 
@@ -337,19 +324,13 @@ def forfeit_stream(stream_id: str) -> str:
     )
 
 
-def calc_outstanding_balance(
-    begins: datetime.datetime,
-    closes: datetime.datetime,
-    rate: decimal,
-    claimed: decimal,
-) -> decimal:
-    claimable_end_point = now if now < closes else closes
-    claimable_period = claimable_end_point - begins
+def calc_outstanding_balance(stream_id: str) -> decimal:
+    end = min(now, streams[stream_id, CLOSE_KEY])
+    claimable_period = end - streams[stream_id, BEGIN_KEY]
     # Xian Timedelta.seconds is total elapsed seconds; Python stdlib
     # datetime.timedelta.seconds would drop whole days.
-    claimable_seconds = claimable_period.seconds
-    amount_due = (rate * claimable_seconds) - claimed
-    return amount_due
+    claimable_seconds = max(0, claimable_period.seconds)
+    return streams[stream_id, RATE_KEY] * claimable_seconds - streams[stream_id, CLAIMED_KEY]
 
 
 def calc_claimable_amount(amount_due: decimal, sender: str) -> decimal:
