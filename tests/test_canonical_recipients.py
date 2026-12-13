@@ -15,7 +15,7 @@ FUNGIBLE_SOURCES = [
     "XSC004_wrapped_token/XSC0004.py",
     "XSC004_wrapped_token/bridge_template.py",
 ]
-BAD_RECIPIENTS = ["AB" * 32, "aB" * 32]
+BAD_RECIPIENTS = ["AB" * 32, "aB" * 32, " " + "ab" * 32, "ab" * 32 + "\n"]
 
 
 @pytest.fixture(params=FUNGIBLE_SOURCES)
@@ -106,7 +106,8 @@ def test_minter_role_cannot_be_lost_to_a_noncanonical_key(source):
         client.flush()
 
 
-def test_nft_mint_rejects_noncanonical_owner_without_creating_a_token():
+@pytest.mark.parametrize("recipient", BAD_RECIPIENTS)
+def test_nft_mint_rejects_noncanonical_owner_without_creating_a_token(recipient):
     client = ContractingClient()
     client.flush()
     try:
@@ -120,7 +121,7 @@ def test_nft_mint_rejects_noncanonical_owner_without_creating_a_token():
         with pytest.raises(AssertionError, match="canonical lowercase"):
             nft.mint(
                 token_id="test",
-                to=BAD_RECIPIENTS[0],
+                to=recipient,
                 name="Test",
                 description="",
                 mime_type="text/plain",
