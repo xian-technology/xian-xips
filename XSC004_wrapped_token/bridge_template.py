@@ -97,6 +97,7 @@ def normalize_memo(memo: str):
 @export
 def change_metadata(key: str, value: Any):
     assert ctx.caller == operator.get(), "Only operator can set metadata."
+    assert key != "total_supply", "total_supply is managed by the contract."
     metadata[key] = value
 
 

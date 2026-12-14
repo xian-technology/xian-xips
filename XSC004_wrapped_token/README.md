@@ -33,6 +33,8 @@ No parameters; called once during contract deployment.
 ### 2. `change_metadata(key: str, value: Any)`
 
 Updates the token metadata. Only the operator (stored in `metadata["operator"]`) can call this function.
+After initialization, only minting and burning may update `total_supply`.
+The operator cannot overwrite this value through `change_metadata`.
 
 **Parameters:**
 - `key`: The metadata key to update (e.g., `"token_name"`).

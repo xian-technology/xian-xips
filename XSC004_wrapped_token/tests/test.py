@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 
 from contracting.local import ContractingClient
+from xian_runtime_types.decimal import ContractingDecimal
 
 
 DESTINATION_CHAIN = "solana"
@@ -77,6 +78,28 @@ class TestCurrencyContract(unittest.TestCase):
         new_name = self.currency.metadata["token_name"]
         # THEN the metadata should be updated correctly
         self.assertEqual(new_name, "NEW TOKEN")
+
+    def test_operator_cannot_overwrite_supply_when_minting_is_delegated(self):
+        source = Path(__file__).parent.parent / "bridge_template.py"
+        self.client.submit(source.read_text(), name="con_wrapped")
+        for token in (self.currency, self.client.get_contract_proxy("con_wrapped")):
+            with self.subTest(initial_supply=token.metadata["total_supply"]):
+                initial = token.metadata["total_supply"]
+                token.change_minter(new_minter="bridge", signer="sys")
+                amount = ContractingDecimal("0.000001")
+                token.mint(amount=amount, to="alice", signer="bridge")
+                with self.assertRaisesRegex(AssertionError, "total_supply"):
+                    token.change_metadata(key="total_supply", value=0, signer="sys")
+                self.assertEqual(token.metadata["total_supply"], initial + amount)
+                self.assertEqual(token.balance_of(address="alice"), amount)
+                token.burn(
+                    amount=amount,
+                    destination_chain=DESTINATION_CHAIN,
+                    destination_address=DESTINATION_ADDRESS,
+                    signer="alice",
+                )
+                self.assertEqual(token.metadata["total_supply"], initial)
+                self.assertEqual(token.balance_of(address="alice"), 0)
 
     def test_approve_and_allowance(self):
         # GIVEN an approval setup
