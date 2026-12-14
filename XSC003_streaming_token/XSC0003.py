@@ -105,6 +105,7 @@ def seed():
 @export
 def change_metadata(key: str, value: Any):
     assert ctx.caller == metadata["operator"], "Only operator can set metadata."
+    assert key != "total_supply", "total_supply is managed by the contract."
     if key == "operator":
         require_canonical_hex_account(value)
     metadata[key] = value

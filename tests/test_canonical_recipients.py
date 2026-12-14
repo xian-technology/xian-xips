@@ -39,6 +39,16 @@ def test_transfer_rejects_noncanonical_key_without_losing_tokens(token, recipien
     assert token.balance_of(address=recipient) == 0
 
 
+def test_metadata_operator_cannot_change_reported_supply(token):
+    supply = token.balance_of(address="sys")
+    assert token.metadata["total_supply"] == supply
+    with pytest.raises(AssertionError, match="total_supply"):
+        token.change_metadata(key="total_supply", value=0, signer="sys")
+    token.change_metadata(key="token_name", value="Renamed", signer="sys")
+    assert token.metadata["token_name"] == "Renamed"
+    assert token.metadata["total_supply"] == supply
+
+
 def test_delegated_transfer_preserves_approval_on_bad_recipient(token):
     token.approve(amount=10, to="con_spender", signer="sys")
     with pytest.raises(AssertionError, match="canonical lowercase"):

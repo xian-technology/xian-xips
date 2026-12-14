@@ -19,6 +19,8 @@ An XSC003 token is expected to preserve the XSC001 surface:
 - `balance_of`
 
 It should keep balances and approvals in separate hashes.
+The reference token has a fixed supply. Its metadata operator may edit
+display fields but cannot change `total_supply`.
 
 ## Streaming Surface
 

@@ -65,6 +65,9 @@ Common metadata fields for XSC001 implementations are:
 - `token_website`
 - `total_supply`
 
+The reference token has a fixed supply. Its metadata operator may edit display
+fields but cannot change `total_supply`.
+
 ## Events
 
 Implementations should emit:
