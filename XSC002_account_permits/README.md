@@ -71,7 +71,10 @@ contract's name, that name (`ctx.this`, the contract calling
 `crypto.verify_account`), the 32 decoded owner bytes and the UTF-8 message.
 A permit for one token therefore never verifies in another contract, and a
 transaction signature never verifies as a permit. Supply the frame as
-lowercase hex. The SDK handles this encoding.
+lowercase hex. The SDKs handle this encoding: xian-py's
+`HybridWallet.sign_permit` and xian-js's `HybridAccountSigner.signPermit`
+build byte-identical messages (shared vectors in xian-py
+`tests/fixtures/permit_messages.json`).
 
 ```python
 nonce = await client.get_state(token, "permit_nonces", wallet.public_key) or 0
