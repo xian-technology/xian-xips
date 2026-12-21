@@ -1,4 +1,5 @@
 import hashlib
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -7,6 +8,13 @@ from contracting.local import ContractingClient
 ROOT = Path(__file__).absolute().parents[1]
 CHECKER_PATH = ROOT / "XSC0005.py"
 REFERENCE_PATH = ROOT / "XSC0005_nft.py"
+# A paid-metered chain caps each transaction at 200,000 chi by default.
+DEFAULT_MAX_TX_CHI = 200_000
+COLLECTION = {
+    "collection_name": "Pixel Frames Next",
+    "collection_symbol": "PXN",
+    "collection_description": "On-chain media NFTs",
+}
 
 PAYMENT_TOKEN = """
 balances = Hash(default_value=0)
@@ -72,11 +80,7 @@ class TestXSC005(unittest.TestCase):
             self.client.submit(
                 f.read(),
                 name="con_xsc005_nft",
-                constructor_args={
-                    "collection_name": "Pixel Frames Next",
-                    "collection_symbol": "PXN",
-                    "collection_description": "On-chain media NFTs",
-                },
+                constructor_args=COLLECTION,
             )
         self.client.submit(INVALID_NFT, name="con_invalid_nft")
 
@@ -180,6 +184,85 @@ class TestXSC005(unittest.TestCase):
 
         self.nft.transfer(token_id="grid-1", to=self.bob, signer=self.alice)
         self.assertEqual(self.nft.owner_of(token_id="grid-1"), self.bob)
+
+    def test_largest_pixel_grid_fits_the_default_transaction_chi_cap(self):
+        # The 64-colour palette's last index is the costliest character to check.
+        storage = tempfile.TemporaryDirectory()
+        self.addCleanup(storage.cleanup)
+        metered = ContractingClient(
+            metering=True, storage_home=Path(storage.name), vm_profile="xian_vm_v2"
+        )
+        self.addCleanup(metered.close)
+        metered.submit(PAYMENT_TOKEN, name="currency")
+        metered.submit(
+            REFERENCE_PATH.read_text(), name="con_xsc005_nft", constructor_args=COLLECTION
+        )
+        nft = metered.get_contract_proxy("con_xsc005_nft")
+        nft.create_palette(
+            palette_id="full",
+            colors=["#%06x" % index for index in range(64)],
+            signer=self.operator,
+        )
+
+        output = nft.mint_pixel_grid(
+            token_id="largest",
+            to=self.alice,
+            name="Largest",
+            palette_id="full",
+            width=128,
+            height=64,
+            frame_count=1,
+            frame_delay_ms=0,
+            pixels="-" * 8192,
+            signer=self.operator,
+            chi=DEFAULT_MAX_TX_CHI,
+            return_full_output=True,
+        )
+
+        self.assertEqual(output["status_code"], 0, output["result"])
+        self.assertEqual(nft.owner_of(token_id="largest"), self.alice)
+
+    def test_pixel_grid_reports_unknown_and_missing_palette_indexes(self):
+        self.nft.create_palette(palette_id="pair", colors=["#000", "#fff"], signer=self.operator)
+        cases = (
+            ("0!", "invalid palette index"),
+            ("1z", "missing palette color"),
+        )
+        for pixels, message in cases:
+            with self.subTest(pixels=pixels):
+                with self.assertRaisesRegex(AssertionError, message):
+                    self.nft.mint_pixel_grid(
+                        token_id="rejected",
+                        to=self.alice,
+                        name="Rejected",
+                        palette_id="pair",
+                        width=2,
+                        height=1,
+                        frame_count=1,
+                        frame_delay_ms=0,
+                        pixels=pixels,
+                        signer=self.operator,
+                    )
+
+    def test_token_and_palette_ids_reject_storage_separators_and_bad_lengths(self):
+        cases = (
+            ("", "must be non-empty"),
+            ("x" * 129, "is too long"),
+            ("a:b", "contains invalid characters"),
+            ("a.b", "contains invalid characters"),
+        )
+        for token_id, message in cases:
+            with self.subTest(token_id=token_id):
+                with self.assertRaisesRegex(AssertionError, "token_id " + message):
+                    self.mint_inline(token_id=token_id)
+        for palette_id, message in cases[:1] + (("p" * 65, "is too long"),) + cases[2:]:
+            with self.subTest(palette_id=palette_id):
+                with self.assertRaisesRegex(AssertionError, "palette_id " + message):
+                    self.nft.create_palette(
+                        palette_id=palette_id, colors=["#000"], signer=self.operator
+                    )
+        self.mint_inline(token_id="x" * 128)
+        self.nft.create_palette(palette_id="p" * 64, colors=["#000"], signer=self.operator)
 
     def test_pixel_grid_requires_locked_palette_and_valid_indexes(self):
         self.nft.create_palette(

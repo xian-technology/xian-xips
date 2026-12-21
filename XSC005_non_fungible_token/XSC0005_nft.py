@@ -221,24 +221,19 @@ def require_non_empty_address(address: str, label: str = "address"):
     require_canonical_hex_account(address)
 
 
+def validate_identifier(value: str, label: str, max_length: int):
+    assert isinstance(value, str) and value != "", label + " must be non-empty."
+    assert len(value) <= max_length, label + " is too long."
+    assert ":" not in value and "." not in value, label + " contains invalid characters."
+    return value
+
+
 def validate_token_id(token_id: str):
-    assert isinstance(token_id, str) and token_id != "", "token_id must be non-empty."
-    assert len(token_id) <= MAX_TOKEN_ID_LENGTH, "token_id is too long."
-    for character in token_id:
-        assert character != ":" and character != ".", "token_id contains invalid characters."
-    return token_id
+    return validate_identifier(token_id, "token_id", MAX_TOKEN_ID_LENGTH)
 
 
 def validate_palette_id(palette_id: str):
-    assert isinstance(palette_id, str) and palette_id != "", (
-        "palette_id must be non-empty."
-    )
-    assert len(palette_id) <= MAX_PALETTE_ID_LENGTH, "palette_id is too long."
-    for character in palette_id:
-        assert character != ":" and character != ".", (
-            "palette_id contains invalid characters."
-        )
-    return palette_id
+    return validate_identifier(palette_id, "palette_id", MAX_PALETTE_ID_LENGTH)
 
 
 def normalize_color(color: str):
@@ -270,13 +265,6 @@ def require_unlocked_palette(palette_id: str):
     assert palettes[palette_id, "locked"] is not True, "Palette is locked."
 
 
-def palette_index_for(character: str):
-    for index in range(len(PIXEL_ALPHABET)):
-        if PIXEL_ALPHABET[index] == character:
-            return index
-    assert False, "Pixel data contains invalid palette index."
-
-
 def validate_pixel_grid(
     palette_id: str,
     width: int,
@@ -303,10 +291,15 @@ def validate_pixel_grid(
     assert total_pixels <= MAX_PIXEL_DATA_LENGTH, "Pixel data is too large."
     assert len(pixels) == total_pixels, "Pixel data length does not match dimensions."
 
-    for character in pixels:
-        assert palette_index_for(character) < palette_size, (
-            "Pixel data references a missing palette color."
-        )
+    # strip() removes every leading and trailing character in its argument, so
+    # it leaves nothing exactly when every pixel is in it. One call checks all
+    # pixels; a loop per pixel exceeds the transaction chi cap at full size.
+    assert pixels.strip(PIXEL_ALPHABET) == "", (
+        "Pixel data contains invalid palette index."
+    )
+    assert pixels.strip(PIXEL_ALPHABET[:palette_size]) == "", (
+        "Pixel data references a missing palette color."
+    )
     return total_pixels
 
 
