@@ -64,10 +64,14 @@ spender, canonical amount, deadline, decimal nonce and context. Hash each
 field separately as SHA3-256 of UTF-8 `"s:" + field`. Join the eight lowercase
 hex digests with `:` and prepend `xian-permit-v3:`.
 
-The contract proof payload contains ASCII `XIAN-CONTRACT-PROOF`, bytes
-`00 01`, the 32 decoded owner bytes and the UTF-8 message. Use the VM
-account proof frame with the current epoch and active Ed25519 and ML-DSA-65
-keys. Supply the frame as lowercase hex. The SDK handles this encoding.
+Sign the message as a contract proof: the account proof frame with the
+signing role `contract_proof`, the current epoch and the active Ed25519 and
+ML-DSA-65 keys. The signed payload is one byte with the length of the token
+contract's name, that name (`ctx.this`, the contract calling
+`crypto.verify_account`), the 32 decoded owner bytes and the UTF-8 message.
+A permit for one token therefore never verifies in another contract, and a
+transaction signature never verifies as a permit. Supply the frame as
+lowercase hex. The SDK handles this encoding.
 
 ```python
 nonce = await client.get_state(token, "permit_nonces", wallet.public_key) or 0
