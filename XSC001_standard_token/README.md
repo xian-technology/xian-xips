@@ -84,9 +84,6 @@ can query them efficiently.
 - Keep argument names stable for SDK and tooling interoperability
 - For optional registered account permits, compose the token with
   [XSC006](../XSC006_account_permits/README.md) before deployment.
-- If a token also wants to support XSC002, it can add an
-  `approve_from_authorizer(owner, spender, amount)` extension without changing
-  the XSC001 core surface
 
 
 ## Account Identifiers

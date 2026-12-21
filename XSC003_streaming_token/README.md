@@ -87,9 +87,8 @@ Implementations should emit:
 
 ## Notes
 
-- XSC003 does not standardize `create_stream_from_permit`
-- XSC003 does not require a `permits` hash
-- XSC006 permits authorize allowances. The normal stream lifecycle still applies.
+- [XSC006](../XSC006_account_permits/README.md) is optional. Its permits
+  authorize token allowances. XSC003 defines the stream lifecycle independently.
 
 
 ## Account Identifiers
