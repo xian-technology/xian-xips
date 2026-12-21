@@ -13,6 +13,10 @@ The contract includes:
 - Standard token operations (`transfer`, `approve`, `transfer_from`) for fungible tokens.
 - Metadata management for storing and updating token details.
 
+The wrapped token and bridge template can include the optional
+[XSC006 account permit extension](../XSC006_account_permits/README.md).
+Permits only change allowances. Mint and withdrawal rules stay in force.
+
 As with the current XSC001 model, delegated spending allowances are expected to
 live in a dedicated `approvals` hash rather than being mixed into balances.
 

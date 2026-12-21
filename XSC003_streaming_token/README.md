@@ -4,9 +4,8 @@
 primitives.
 
 This standard is for a standalone streaming token contract. It keeps the normal
-token surface and adds stream lifecycle methods. Signature-based permit logic is
-not part of XSC003; if a deployment also wants that behavior, combine the token
-with an external XSC002 permit authorizer.
+token surface and adds stream lifecycle methods. For optional signed approvals, compose the token with
+[XSC006](../XSC006_account_permits/README.md) before deployment.
 
 ## XSC001 Core
 
@@ -90,8 +89,7 @@ Implementations should emit:
 
 - XSC003 does not standardize `create_stream_from_permit`
 - XSC003 does not require a `permits` hash
-- If signature-based approvals are needed, pair the token with XSC002 instead
-  of embedding permit logic into the streaming token itself
+- XSC006 permits authorize allowances. The normal stream lifecycle still applies.
 
 
 ## Account Identifiers

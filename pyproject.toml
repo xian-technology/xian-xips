@@ -6,11 +6,10 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.14,<3.15"
-# The reference suites run contracts on the Contracting VM; XSC002 also imports
-# the SDK's wallet helper.
+# XSC006 interoperability tests sign with the SDK’s active account wallet.
 dependencies = [
     "xian-tech-contracting>=1.3.1,<2",
-    "xian-tech-py>=0.7.1,<0.8",
+    "xian-tech-py[hybrid]>=0.7.1,<0.8",
 ]
 
 [dependency-groups]
