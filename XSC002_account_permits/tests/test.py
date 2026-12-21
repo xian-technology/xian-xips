@@ -6,6 +6,7 @@ import pytest
 from contracting.local import ContractingClient
 from xian_py.account_master import account_backup_from_master, create_account_master
 from xian_py.hybrid import HybridWallet
+from xian_runtime_types.time import Datetime
 
 
 HERE = Path(__file__).resolve().parents[1]
@@ -104,3 +105,62 @@ def test_invalid_spender_cannot_receive_an_allowance(token, spender):
             signer="relay",
         )
     assert demo.quick_read("permit_nonces", wallet.public_key) is None
+
+
+def _unchanged(demo, owner):
+    return demo.quick_read("permit_nonces", owner), demo.quick_read("approvals", owner, ["dex"])
+
+
+def test_key_rotation_invalidates_a_pending_proof(token):
+    demo, wallet = token
+    owner = wallet.public_key
+    terms = dict(spender="dex", amount=1, deadline="2099-01-01 00:00:00", nonce=0)
+    proof = wallet.sign_permit(token_contract="con_demo", **terms)
+    driver = demo.executor.driver
+    driver.set("_accounts.records:" + owner, dict(wallet.public_record, epoch=1))
+    driver.commit()
+    before = _unchanged(demo, owner)
+    with pytest.raises(AssertionError, match="Invalid account permit"):
+        demo.permit(owner=owner, signature=proof, signer="relay", **terms)
+    assert _unchanged(demo, owner) == before
+
+
+def test_without_the_node_account_policy_no_proof_verifies(token):
+    demo, wallet = token
+    terms = dict(spender="dex", amount=1, deadline="2099-01-01 00:00:00", nonce=0)
+    proof = wallet.sign_permit(token_contract="con_demo", **terms)
+    demo.executor.driver.delete("_accounts.policy")
+    demo.executor.driver.commit()
+    with pytest.raises(AssertionError, match="Invalid account permit"):
+        demo.permit(owner=wallet.public_key, signature=proof, signer="relay", **terms)
+
+
+@pytest.mark.parametrize(
+    ("deadline", "error"),
+    [
+        ("2026-01-01 12:00:00", "expired"),
+        ("2026-01-01 11:59:59", "expired"),
+        ("2099-1-1 00:00:00", "Noncanonical"),
+    ],
+)
+def test_deadline_must_be_canonical_and_later_than_the_block(token, deadline, error):
+    demo, wallet = token
+    owner = wallet.public_key
+    terms = dict(spender="dex", amount=1, deadline=deadline, nonce=0)
+    proof = wallet.sign_permit(token_contract="con_demo", **terms)
+    block_time = Datetime(2026, 1, 1, 12, 0, 0)
+    before = _unchanged(demo, owner)
+    with pytest.raises(AssertionError, match=error):
+        demo.permit(
+            owner=owner, signature=proof, signer="relay", environment={"now": block_time, "chain_id": CHAIN}, **terms
+        )
+    assert _unchanged(demo, owner) == before
+    later = dict(terms, deadline="2026-01-01 12:00:01")
+    demo.permit(
+        owner=owner,
+        signature=wallet.sign_permit(token_contract="con_demo", **later),
+        signer="relay",
+        environment={"now": block_time, "chain_id": CHAIN},
+        **later,
+    )
+    assert demo.permit_nonces[owner] == 1
