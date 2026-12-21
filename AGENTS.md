@@ -4,7 +4,7 @@
 
 - The repo's uv project (`pyproject.toml`, `uv.lock`) installs `xian-contracting`
   and `xian-tech-py` from the sibling checkouts plus `pytest`; `uv run` syncs it.
-  XSC006 tests sign permits with the SDK's active account wallet.
+  XSC002 tests sign permits with the SDK's active account wallet.
 - Run `uv run pytest tests/` from the repository root for the storage-isolation
   safeguards, including all reference suites in separate subprocesses.
 - From each changed standard's directory, run `uv run pytest tests/test.py`.

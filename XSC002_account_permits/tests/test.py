@@ -1,4 +1,4 @@
-"""The same XSC006 fragment composes with all fungible reference tokens."""
+"""The same XSC002 fragment composes with all fungible reference tokens."""
 
 from pathlib import Path
 
@@ -22,7 +22,7 @@ CHAIN = "local-account-permits"
 )
 def token(request):
     base = (HERE.parent / request.param).read_text()
-    extension = (HERE / "XSC006.py").read_text()
+    extension = (HERE / "XSC002.py").read_text()
     master = create_account_master(CHAIN, policy_version=2)
     wallet = HybridWallet(account_backup_from_master(master, "active"))
     with ContractingClient(environment={"chain_id": CHAIN}) as client:

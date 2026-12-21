@@ -83,7 +83,7 @@ can query them efficiently.
 - Use non-negative approvals and overwrite semantics
 - Keep argument names stable for SDK and tooling interoperability
 - For optional registered account permits, compose the token with
-  [XSC006](../XSC006_account_permits/README.md) before deployment.
+  [XSC002](../XSC002_account_permits/README.md) before deployment.
 
 
 ## Account Identifiers

@@ -65,10 +65,10 @@ Additional families can be introduced as needed.
 | ID       | Title                       | Directory                                            |
 | -------- | --------------------------- | ---------------------------------------------------- |
 | XSC-001  | Standard fungible token     | [`XSC001_standard_token/`](XSC001_standard_token)    |
+| XSC-002  | Optional account permits    | [`XSC002_account_permits/`](XSC002_account_permits) |
 | XSC-003  | Streaming token             | [`XSC003_streaming_token/`](XSC003_streaming_token)  |
 | XSC-004  | Wrapped token               | [`XSC004_wrapped_token/`](XSC004_wrapped_token)      |
 | XSC-005  | Non-fungible token          | [`XSC005_non_fungible_token/`](XSC005_non_fungible_token) |
-| XSC-006  | Optional account permits    | [`XSC006_account_permits/`](XSC006_account_permits) |
 
 ## Repository Conventions
 
@@ -90,7 +90,7 @@ uv run pytest tests/test.py
 
 `uv run` creates and syncs `.venv` from `pyproject.toml` and `uv.lock` on
 first use. The reference tests run on the local Contracting VM from the sibling
-`../xian-contracting` checkout, and the XSC006 suite imports the active account wallet
+`../xian-contracting` checkout, and the XSC002 suite imports the active account wallet
 from the sibling `../xian-py` checkout, so clone both next to this repository
 first.
 
@@ -105,9 +105,9 @@ cleanup for the same child-directory invocation shown above.
 ## Related Docs
 
 - [XSC001 — standard fungible token](XSC001_standard_token/README.md)
+- [XSC002 — account permits](XSC002_account_permits/README.md)
 - [XSC003 — streaming token](XSC003_streaming_token/README.md)
 - [XSC004 — wrapped token](XSC004_wrapped_token/README.md)
 - [XSC005 — non-fungible token](XSC005_non_fungible_token/README.md)
-- [XSC006 — account permits](XSC006_account_permits/README.md)
 - [`../xian-contracting/README.md`](../xian-contracting/README.md) — contracting runtime that powers the reference tests
 - [`../xian-contracts/README.md`](../xian-contracts/README.md) — curated contract hub that builds on these standards

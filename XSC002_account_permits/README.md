@@ -1,6 +1,6 @@
-# XSC006 Account Permits
+# XSC002 Account Permits
 
-XSC006 is an optional extension to the XSC001 fungible token interface.
+XSC002 is an optional extension to the XSC001 fungible token interface.
 An owner signs an allowance off chain. A relayer pays for submitting it.
 The token verifies the proof, updates its own allowance and emits `Approve`.
 Ordinary approvals and delegated transfers keep their existing semantics.
@@ -11,7 +11,7 @@ Set `enable_permits=True` when calling `token_factory.create_token`.
 Omitting the flag or passing `False` deploys a token without permit code or
 nonce storage. The choice is fixed for that deployment.
 
-For direct deployments append [XSC006.py](XSC006.py) to the token source
+For direct deployments append [XSC002.py](XSC002.py) to the token source
 before compilation. The same fragment works with the XSC001, XSC003,
 XSC004 and wrapped bridge reference sources.
 
@@ -19,7 +19,7 @@ XSC004 and wrapped bridge reference sources.
 from pathlib import Path
 
 base = Path("XSC001_standard_token/XSC001.py").read_text()
-extension = Path("XSC006_account_permits/XSC006.py").read_text()
+extension = Path("XSC002_account_permits/XSC002.py").read_text()
 source = base + "\n\n" + extension
 ```
 

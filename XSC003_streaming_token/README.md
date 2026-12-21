@@ -5,7 +5,7 @@ primitives.
 
 This standard is for a standalone streaming token contract. It keeps the normal
 token surface and adds stream lifecycle methods. For optional signed approvals, compose the token with
-[XSC006](../XSC006_account_permits/README.md) before deployment.
+[XSC002](../XSC002_account_permits/README.md) before deployment.
 
 ## XSC001 Core
 
@@ -87,7 +87,7 @@ Implementations should emit:
 
 ## Notes
 
-- [XSC006](../XSC006_account_permits/README.md) is optional. Its permits
+- [XSC002](../XSC002_account_permits/README.md) is optional. Its permits
   authorize token allowances. XSC003 defines the stream lifecycle independently.
 
 
