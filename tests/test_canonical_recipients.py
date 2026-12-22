@@ -15,7 +15,8 @@ FUNGIBLE_SOURCES = [
     "XSC004_wrapped_token/XSC0004.py",
     "XSC004_wrapped_token/bridge_template.py",
 ]
-BAD_RECIPIENTS = ["AB" * 32, "aB" * 32, " " + "ab" * 32, "ab" * 32 + "\n"]
+BAD_RECIPIENTS = ["AB" * 32, "aB" * 32, " " + "ab" * 32, "ab" * 32 + "\n", ""]
+REFUSED = "canonical lowercase|non-empty"
 
 
 @pytest.fixture(params=FUNGIBLE_SOURCES)
@@ -33,7 +34,7 @@ def token(request):
 @pytest.mark.parametrize("recipient", BAD_RECIPIENTS)
 def test_transfer_rejects_noncanonical_key_without_losing_tokens(token, recipient):
     before = token.balance_of(address="sys")
-    with pytest.raises(AssertionError, match="canonical lowercase"):
+    with pytest.raises(AssertionError, match=REFUSED):
         token.transfer(amount=10, to=recipient, signer="sys")
     assert token.balance_of(address="sys") == before
     assert token.balance_of(address=recipient) == 0
@@ -102,14 +103,15 @@ def test_mint_rejects_noncanonical_recipient_without_changing_supply(source):
 
 
 @pytest.mark.parametrize("source", FUNGIBLE_SOURCES[2:])
-def test_minter_role_cannot_be_lost_to_a_noncanonical_key(source):
+@pytest.mark.parametrize("minter", ["AB" * 32, ""])
+def test_minter_role_cannot_be_lost_to_a_noncanonical_key(source, minter):
     client = ContractingClient()
     client.flush()
     try:
         client.submit((ROOT / source).read_text(), name="con_wrapped")
         wrapped = client.get_contract_proxy("con_wrapped")
-        with pytest.raises(AssertionError, match="canonical lowercase"):
-            wrapped.change_minter(new_minter=BAD_RECIPIENTS[0], signer="sys")
+        with pytest.raises(AssertionError, match=REFUSED):
+            wrapped.change_minter(new_minter=minter, signer="sys")
         wrapped.mint(amount=10, to="con_vault", signer="sys")
         assert wrapped.balance_of(address="con_vault") == 10
     finally:
@@ -128,7 +130,7 @@ def test_nft_mint_rejects_noncanonical_owner_without_creating_a_token(recipient)
         source = ROOT / "XSC005_non_fungible_token/XSC0005_nft.py"
         client.submit(source.read_text(), name="con_nft")
         nft = client.get_contract_proxy("con_nft")
-        with pytest.raises(AssertionError, match="canonical lowercase"):
+        with pytest.raises(AssertionError, match=REFUSED):
             nft.mint(
                 token_id="test",
                 to=recipient,

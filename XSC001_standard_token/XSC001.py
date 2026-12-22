@@ -23,6 +23,7 @@ ApproveEvent = LogEvent(
 
 
 def require_canonical_hex_account(account: str):
+    assert isinstance(account, str) and account != "", "Account must be non-empty."
     key = account.strip()
     if len(key) != 64 or account == key.lower():
         return
