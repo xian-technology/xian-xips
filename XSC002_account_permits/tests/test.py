@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+import xian_py.permits
 from contracting.local import ContractingClient
 from xian_py.account_master import account_backup_from_master, create_account_master
 from xian_py.hybrid import HybridWallet
@@ -143,11 +144,14 @@ def test_without_the_node_account_policy_no_proof_verifies(token):
         ("2099-1-1 00:00:00", "Noncanonical"),
     ],
 )
-def test_deadline_must_be_canonical_and_later_than_the_block(token, deadline, error):
+def test_deadline_must_be_canonical_and_later_than_the_block(token, deadline, error, monkeypatch):
     demo, wallet = token
     owner = wallet.public_key
     terms = dict(spender="dex", amount=1, deadline=deadline, nonce=0)
-    proof = wallet.sign_permit(token_contract="con_demo", **terms)
+    # The SDK signs only canonical deadlines; another signer need not.
+    with monkeypatch.context() as other_signer:
+        other_signer.setattr(xian_py.permits, "normalize_contract_time", str)
+        proof = wallet.sign_permit(token_contract="con_demo", **terms)
     block_time = Datetime(2026, 1, 1, 12, 0, 0)
     before = _unchanged(demo, owner)
     with pytest.raises(AssertionError, match=error):
