@@ -12,8 +12,25 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout xian-xips
         uses: actions/checkout@v7
+        with:
+          path: xian-xips
+
+      # The reference suites run against the current compiler, VM and SDK.
+      - name: Checkout xian-contracting
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/xian-contracting
+          ref: main
+          path: xian-contracting
+
+      - name: Checkout xian-py
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/xian-py
+          ref: main
+          path: xian-py
 
       - name: Set up Python 3.14
         uses: actions/setup-python@v6
@@ -21,11 +38,13 @@ jobs:
           python-version: "3.14"
 
       - name: Install uv and audit locked Python dependencies
+        working-directory: xian-xips
         run: |
           python -m pip install uv==0.13.10
           uv audit --frozen
 
       - name: Validate standards layout
+        working-directory: xian-xips
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -47,5 +66,13 @@ jobs:
                   print(f"ok  {impl}")
           PY
 
-      - name: Compile reference implementations
-        run: python -m compileall XSC*
+      - name: Set up Rust for the native VM
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        working-directory: xian-xips
+        run: uv sync --frozen
+
+      - name: Run every reference suite
+        working-directory: xian-xips
+        run: uv run --frozen pytest tests/
