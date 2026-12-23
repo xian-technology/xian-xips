@@ -136,57 +136,49 @@ class TestXSC005(unittest.TestCase):
             hashlib.sha256(metadata["content"].encode()).hexdigest(),
         )
 
-    def test_custom_palette_pixel_grid_mint_stores_render_metadata(self):
-        self.nft.create_palette(
-            palette_id="neon",
-            colors=["#000000", "#ff00aa", "#00ffff", "transparent"],
-            name="Neon",
-            locked=True,
-            signer=self.operator,
-        )
+    def mint_grid(self, nft, **changes):
+        grid = {
+            "token_id": "grid-1",
+            "to": self.alice,
+            "name": "Neon Grid",
+            "palette": "000000ffff00aaff00ffffff00000000",
+            "width": 4,
+            "height": 2,
+            "frame_count": 2,
+            "frame_delay_ms": 120,
+            "pixels": "0123012301230123",
+        }
+        return nft.mint_pixel_grid(**{**grid, **changes}, signer=self.operator)
 
-        pixels = "0123012301230123"
-        self.nft.mint_pixel_grid(
-            token_id="grid-1",
-            to=self.alice,
-            name="Neon Grid",
-            description="Two-frame custom-palette pixel art.",
-            palette_id="neon",
-            width=4,
-            height=2,
-            frame_count=2,
-            frame_delay_ms=120,
-            pixels=pixels,
-            signer=self.operator,
-        )
+    def test_pixel_grid_stores_everything_needed_to_draw_it(self):
+        self.mint_grid(self.nft, attributes={"Background": "Blue"})
 
-        palette = self.nft.palette_info(palette_id="neon")
         metadata = self.nft.token_metadata(token_id="grid-1")
-        pixel_grid = self.nft.pixel_grid_info(token_id="grid-1")
-
-        self.assertEqual(palette["size"], 4)
-        self.assertEqual(palette["locked"], True)
-        self.assertEqual(self.nft.palette_color(palette_id="neon", index=1), "#ff00aa")
-        self.assertEqual(metadata["mime_type"], "application/x.xian.pixelgrid")
-        self.assertEqual(metadata["render_schema"], "xian.pixelgrid.v1")
-        self.assertEqual(metadata["palette_id"], "neon")
-        self.assertEqual(metadata["width"], 4)
-        self.assertEqual(metadata["height"], 2)
-        self.assertEqual(metadata["frame_count"], 2)
-        self.assertEqual(metadata["frame_delay_ms"], 120)
-        self.assertEqual(metadata["pixel_encoding"], "palette-index-64")
-        self.assertEqual(pixel_grid["content"], pixels)
-        hash_source = "xian.pixelgrid.v1:neon:4:2:2:120:" + pixels
-        self.assertEqual(
-            pixel_grid["content_hash"],
-            hashlib.sha256(hash_source.encode()).hexdigest(),
+        hash_source = (
+            "xian.pixelgrid.v2:000000ffff00aaff00ffffff00000000:4:2:2:120:0123012301230123"
         )
+        expected = {
+            "mime_type": "application/x.xian.pixelgrid",
+            "encoding": "palette-index-64",
+            "render_schema": "xian.pixelgrid.v2",
+            "palette": "000000ffff00aaff00ffffff00000000",
+            "width": 4,
+            "height": 2,
+            "frame_count": 2,
+            "frame_delay_ms": 120,
+            "content": "0123012301230123",
+            "content_hash": hashlib.sha256(hash_source.encode()).hexdigest(),
+            "attributes": {"Background": "Blue"},
+        }
+        self.assertEqual({key: metadata[key] for key in expected}, expected)
 
-        self.nft.transfer(token_id="grid-1", to=self.bob, signer=self.alice)
-        self.assertEqual(self.nft.owner_of(token_id="grid-1"), self.bob)
+    def test_pixel_grid_refuses_colors_outside_its_palette(self):
+        for changes in ({"pixels": "0123012301230124"}, {"palette": "000000"}, {"width": 5}):
+            with self.subTest(changes), self.assertRaises(AssertionError):
+                self.mint_grid(self.nft, **changes)
+        self.assertFalse(self.nft.exists(token_id="grid-1"))
 
     def test_largest_pixel_grid_fits_the_default_transaction_chi_cap(self):
-        # The 64-colour palette's last index is the costliest character to check.
         storage = tempfile.TemporaryDirectory()
         self.addCleanup(storage.cleanup)
         metered = ContractingClient(
@@ -197,132 +189,19 @@ class TestXSC005(unittest.TestCase):
         metered.submit(
             REFERENCE_PATH.read_text(), name="con_xsc005_nft", constructor_args=COLLECTION
         )
-        nft = metered.get_contract_proxy("con_xsc005_nft")
-        nft.create_palette(
-            palette_id="full",
-            colors=["#%06x" % index for index in range(64)],
-            signer=self.operator,
-        )
 
-        output = nft.mint_pixel_grid(
-            token_id="largest",
-            to=self.alice,
-            name="Largest",
-            palette_id="full",
-            width=128,
-            height=64,
+        output = self.mint_grid(
+            metered.get_contract_proxy("con_xsc005_nft"),
+            palette="".join(f"{index:06x}ff" for index in range(64)),
+            width=400,
+            height=250,
             frame_count=1,
             frame_delay_ms=0,
-            pixels="-" * 8192,
-            signer=self.operator,
+            pixels="-" * 100_000,
             chi=DEFAULT_MAX_TX_CHI,
             return_full_output=True,
         )
-
         self.assertEqual(output["status_code"], 0, output["result"])
-        self.assertEqual(nft.owner_of(token_id="largest"), self.alice)
-
-    def test_pixel_grid_reports_unknown_and_missing_palette_indexes(self):
-        self.nft.create_palette(palette_id="pair", colors=["#000", "#fff"], signer=self.operator)
-        cases = (
-            ("0!", "invalid palette index"),
-            ("1z", "missing palette color"),
-        )
-        for pixels, message in cases:
-            with self.subTest(pixels=pixels):
-                with self.assertRaisesRegex(AssertionError, message):
-                    self.nft.mint_pixel_grid(
-                        token_id="rejected",
-                        to=self.alice,
-                        name="Rejected",
-                        palette_id="pair",
-                        width=2,
-                        height=1,
-                        frame_count=1,
-                        frame_delay_ms=0,
-                        pixels=pixels,
-                        signer=self.operator,
-                    )
-
-    def test_token_and_palette_ids_reject_storage_separators_and_bad_lengths(self):
-        cases = (
-            ("", "must be non-empty"),
-            ("x" * 129, "is too long"),
-            ("a:b", "contains invalid characters"),
-            ("a.b", "contains invalid characters"),
-        )
-        for token_id, message in cases:
-            with self.subTest(token_id=token_id):
-                with self.assertRaisesRegex(AssertionError, "token_id " + message):
-                    self.mint_inline(token_id=token_id)
-        for palette_id, message in cases[:1] + (("p" * 65, "is too long"),) + cases[2:]:
-            with self.subTest(palette_id=palette_id):
-                with self.assertRaisesRegex(AssertionError, "palette_id " + message):
-                    self.nft.create_palette(
-                        palette_id=palette_id, colors=["#000"], signer=self.operator
-                    )
-        self.mint_inline(token_id="x" * 128)
-        self.nft.create_palette(palette_id="p" * 64, colors=["#000"], signer=self.operator)
-
-    def test_pixel_grid_requires_locked_palette_and_valid_indexes(self):
-        self.nft.create_palette(
-            palette_id="draft",
-            colors=["#000", "#fff"],
-            name="Draft",
-            locked=False,
-            signer=self.operator,
-        )
-        self.nft.set_palette_color(
-            palette_id="draft",
-            index=1,
-            color="#ff00aa",
-            signer=self.operator,
-        )
-
-        with self.assertRaises(AssertionError):
-            self.nft.mint_pixel_grid(
-                token_id="unlocked-grid",
-                to=self.alice,
-                name="Unlocked Grid",
-                palette_id="draft",
-                width=2,
-                height=1,
-                frame_count=1,
-                frame_delay_ms=0,
-                pixels="01",
-                signer=self.operator,
-            )
-
-        self.nft.lock_palette(palette_id="draft", signer=self.operator)
-
-        with self.assertRaises(AssertionError):
-            self.nft.set_palette_color(
-                palette_id="draft",
-                index=1,
-                color="#00ffff",
-                signer=self.operator,
-            )
-
-        with self.assertRaises(AssertionError):
-            self.nft.mint_pixel_grid(
-                token_id="bad-grid",
-                to=self.alice,
-                name="Bad Grid",
-                palette_id="draft",
-                width=2,
-                height=1,
-                frame_count=1,
-                frame_delay_ms=0,
-                pixels="02",
-                signer=self.operator,
-            )
-
-        with self.assertRaises(AssertionError):
-            self.nft.create_palette(
-                palette_id="bad-colors",
-                colors=["red"],
-                signer=self.operator,
-            )
 
     def test_owner_transfer_and_approval_transfer_clear_approval(self):
         self.mint_inline()
@@ -369,42 +248,33 @@ class TestXSC005(unittest.TestCase):
         self.assertEqual(self.nft.owner_of(token_id="pixel-1"), self.carol)
         self.assertEqual(self.nft.owner_of(token_id="pixel-2"), self.alice)
 
-    def test_chunked_content_must_be_locked_before_transfer(self):
-        self.nft.mint_chunked(
-            token_id="chunked",
+    def test_file_in_parts_must_be_complete_before_transfer(self):
+        self.nft.mint(
+            token_id="parts",
             to=self.alice,
-            name="Chunked Pixel",
-            description="Chunked on-chain payload",
+            name="Large file",
             mime_type="image/gif",
             encoding="base64",
-            content_hash="hash-for-full-payload",
+            content="first",
+            content_hash=hashlib.sha256(b"firstsecond").hexdigest(),
             chunk_count=2,
             signer=self.operator,
         )
 
         with self.assertRaises(AssertionError):
-            self.nft.transfer(token_id="chunked", to=self.bob, signer=self.alice)
+            self.nft.transfer(token_id="parts", to=self.bob, signer=self.alice)
+        with self.assertRaises(AssertionError):
+            self.nft.set_content_chunk(
+                token_id="parts", chunk_index=1, content="other", signer=self.alice
+            )
 
         self.nft.set_content_chunk(
-            token_id="chunked",
-            chunk_index=0,
-            content="first",
-            signer=self.alice,
+            token_id="parts", chunk_index=1, content="second", signer=self.alice
         )
-        self.nft.set_content_chunk(
-            token_id="chunked",
-            chunk_index=1,
-            content="second",
-            signer=self.alice,
-        )
-        self.nft.lock_content(token_id="chunked", signer=self.alice)
-        self.nft.transfer(token_id="chunked", to=self.bob, signer=self.alice)
+        self.nft.transfer(token_id="parts", to=self.bob, signer=self.alice)
 
-        self.assertEqual(self.nft.owner_of(token_id="chunked"), self.bob)
-        self.assertEqual(
-            self.nft.content_chunk(token_id="chunked", chunk_index=1),
-            "second",
-        )
+        self.assertEqual(self.nft.owner_of(token_id="parts"), self.bob)
+        self.assertEqual(self.nft.content_chunks["parts", 1], "second")
 
     def test_marketplace_purchase_pays_seller_and_royalty(self):
         self.mint_inline()
@@ -413,17 +283,17 @@ class TestXSC005(unittest.TestCase):
 
         self.nft.list_for_sale(
             token_id="pixel-1",
-            currency_contract="currency",
             price=100,
             signer=self.alice,
         )
-        self.nft.buy(token_id="pixel-1", signer=self.bob)
+        self.nft.buy(token_id="pixel-1", price=100, signer=self.bob)
 
         self.assertEqual(self.nft.owner_of(token_id="pixel-1"), self.bob)
         self.assertEqual(self.currency.balance_of(address=self.alice), 95)
         self.assertEqual(self.currency.balance_of(address=self.creator), 999005)
         self.assertEqual(self.currency.balance_of(address=self.bob), 900)
-        self.assertEqual(self.nft.listing_info(token_id="pixel-1")["seller"], "")
+        with self.assertRaisesRegex(AssertionError, "not for sale|not listed"):
+            self.nft.buy(token_id="pixel-1", price=100, signer=self.carol)
 
     def test_marketplace_purchase_pays_a_full_royalty(self):
         self.mint_inline(royalty_bps=10000)
@@ -432,12 +302,11 @@ class TestXSC005(unittest.TestCase):
         original_royalty_balance = self.currency.balance_of(address=self.creator)
         self.nft.list_for_sale(
             token_id="pixel-1",
-            currency_contract="currency",
             price=100,
             signer=self.alice,
         )
 
-        self.nft.buy(token_id="pixel-1", signer=self.bob)
+        self.nft.buy(token_id="pixel-1", price=100, signer=self.bob)
 
         self.assertEqual(self.nft.owner_of(token_id="pixel-1"), self.bob)
         self.assertEqual(self.currency.balance_of(address=self.alice), 0)
@@ -445,7 +314,8 @@ class TestXSC005(unittest.TestCase):
             self.currency.balance_of(address=self.creator), original_royalty_balance + 100,
         )
         self.assertEqual(self.currency.balance_of(address=self.bob), 0)
-        self.assertEqual(self.nft.listing_info(token_id="pixel-1")["seller"], "")
+        with self.assertRaisesRegex(AssertionError, "not for sale|not listed"):
+            self.nft.buy(token_id="pixel-1", price=100, signer=self.carol)
 
     def test_like_and_ownership_proof_are_authenticated(self):
         self.mint_inline()
@@ -503,6 +373,11 @@ class TestXSC005(unittest.TestCase):
                 value="https://alice.invalid",
                 signer=self.alice,
             )
+
+    def test_open_collection_lets_every_account_mint(self):
+        self.nft.change_metadata(key="open_minting", value=True, signer=self.operator)
+        self.nft.mint(token_id="own", to=self.alice, name="Own", signer=self.alice)
+        self.assertEqual(self.nft.token_metadata(token_id="own")["creator"], self.alice)
 
 
 if __name__ == "__main__":

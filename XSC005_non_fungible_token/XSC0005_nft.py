@@ -1,71 +1,42 @@
-ZERO = decimal("0")
-TEN_THOUSAND = decimal("10000")
-
 MAX_TOKEN_ID_LENGTH = 128
 MAX_NAME_LENGTH = 128
-MAX_DESCRIPTION_LENGTH = 512
-MAX_URI_LENGTH = 512
-MAX_MIME_TYPE_LENGTH = 128
-MAX_ENCODING_LENGTH = 32
-MAX_CONTENT_LENGTH = 8192
-MAX_CONTENT_HASH_LENGTH = 128
-MAX_PROOF_LENGTH = 512
-MAX_CHUNK_LENGTH = 8192
-MAX_CHUNK_COUNT = 64
-MAX_PALETTE_ID_LENGTH = 64
-MAX_PALETTE_NAME_LENGTH = 128
-MAX_PALETTE_SIZE = 64
-MAX_COLOR_LENGTH = 11
+MAX_TEXT_LENGTH = 512
+MAX_FORMAT_LENGTH = 1000
+# One transaction may write just under 128 KiB, so a part always fits.
+MAX_CONTENT_LENGTH = 100000
+MAX_CHUNK_COUNT = 10
+MAX_ATTRIBUTES_LENGTH = 2000
 MAX_PIXEL_DIMENSION = 512
-MAX_PIXEL_DATA_LENGTH = 8192
 MAX_FRAME_COUNT = 64
 MAX_FRAME_DELAY_MS = 10000
 
+# Function calls are the main cost of a mint, and so are helpers called per item:
+# the checks below look at a whole text at once. strip() leaves nothing exactly
+# when every character of the text is in its argument.
+
+# Each pixel is one character: its position here is the color's position.
 PIXEL_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-"
-PIXELGRID_SCHEMA = "xian.pixelgrid.v1"
-PIXELGRID_MIME_TYPE = "application/x.xian.pixelgrid"
-PIXELGRID_ENCODING = "palette-index-64"
+PIXELGRID_SCHEMA = "xian.pixelgrid.v2"
 HEX_CHARS = "0123456789abcdef"
 
-RESERVED_COLLECTION_KEYS = [
-    "standard",
-]
+# Sales settle in the chain currency only: an interface check cannot prove
+# that another token really moves value.
+PAYMENT_TOKEN = "currency"
 
-RESERVED_TOKEN_FIELDS = [
-    "owner",
-    "creator",
-    "created",
-    "content_hash",
-    "content_locked",
-    "chunk_count",
-    "likes",
-    "render_schema",
-    "palette_id",
-    "width",
-    "height",
-    "frame_count",
-    "frame_delay_ms",
-    "pixel_encoding",
-]
-
-TOKEN_PAYMENT_INTERFACE = [
-    importlib.Func("transfer_from", args=("amount", "to", "main_account")),
-]
-
-collection_operator = Variable()
 token_count = Variable(default_value=0)
-
 owners = Hash(default_value="")
-minted = Hash(default_value=False)
 balances = Hash(default_value=0)
 approvals = Hash(default_value="")
 operator_approvals = Hash(default_value=False)
 metadata = Hash()
+# One record per token ID. It stays after a burn, so no ID is used twice.
 token_data = Hash(default_value="")
 content_chunks = Hash(default_value="")
-likes = Hash(default_value=False)
+# The count under [token_id], one mark per account under [token_id, account].
+likes = Hash(default_value=0)
+# Kept per owner, so a new owner never shows the previous owner's proof.
+proofs = Hash(default_value="")
 listings = Hash(default_value="")
-palettes = Hash(default_value="")
 
 TransferEvent = LogEvent(
     "Transfer",
@@ -75,7 +46,6 @@ TransferEvent = LogEvent(
         "token_id": {"type": str, "idx": True},
     },
 )
-
 ApprovalEvent = LogEvent(
     "Approval",
     {
@@ -84,7 +54,6 @@ ApprovalEvent = LogEvent(
         "token_id": {"type": str, "idx": True},
     },
 )
-
 ApprovalForAllEvent = LogEvent(
     "ApprovalForAll",
     {
@@ -93,7 +62,6 @@ ApprovalForAllEvent = LogEvent(
         "approved": {"type": bool},
     },
 )
-
 MetadataUpdateEvent = LogEvent(
     "MetadataUpdate",
     {
@@ -101,30 +69,25 @@ MetadataUpdateEvent = LogEvent(
         "key": {"type": str},
     },
 )
-
 TokenListedEvent = LogEvent(
     "TokenListed",
     {
         "token_id": {"type": str, "idx": True},
         "seller": {"type": str, "idx": True},
-        "currency_contract": {"type": str, "idx": True},
-        "price": {"type": (int, decimal)},
+        "price": {"type": decimal},
         "reserved_for": {"type": str},
     },
 )
-
 TokenSaleEvent = LogEvent(
     "TokenSale",
     {
         "token_id": {"type": str, "idx": True},
         "seller": {"type": str, "idx": True},
         "buyer": {"type": str, "idx": True},
-        "currency_contract": {"type": str},
-        "price": {"type": (int, decimal)},
-        "royalty_amount": {"type": (int, decimal)},
+        "price": {"type": decimal},
+        "royalty_amount": {"type": decimal},
     },
 )
-
 TokenLikedEvent = LogEvent(
     "TokenLiked",
     {
@@ -134,24 +97,6 @@ TokenLikedEvent = LogEvent(
     },
 )
 
-PaletteUpdatedEvent = LogEvent(
-    "PaletteUpdated",
-    {
-        "palette_id": {"type": str, "idx": True},
-        "key": {"type": str},
-    },
-)
-
-
-def require_canonical_hex_account(account: str):
-    key = account.strip()
-    if len(key) != 64 or account == key.lower():
-        return
-    for character in key:
-        if character not in "0123456789abcdefABCDEF":
-            return
-    assert False, "Hex account must be a canonical lowercase 64-hex key."
-
 
 @construct
 def seed(
@@ -160,413 +105,142 @@ def seed(
     collection_description: str = "",
     collection_image: str = "",
     collection_website: str = "",
-    operator_address: str = None,
+    operator_address: str = "",
 ):
-    if operator_address is None or operator_address == "":
-        operator_address = ctx.caller
-
-    require_non_empty_address(operator_address, "operator_address")
-    collection_operator.set(operator_address)
     metadata["standard"] = "XSC-0005"
-    metadata["collection_name"] = normalize_text(
-        collection_name,
-        "collection_name",
-        MAX_NAME_LENGTH,
-    )
-    metadata["collection_symbol"] = normalize_text(
-        collection_symbol,
-        "collection_symbol",
-        MAX_NAME_LENGTH,
-    )
-    metadata["collection_description"] = normalize_text(
-        collection_description,
-        "collection_description",
-        MAX_DESCRIPTION_LENGTH,
-    )
-    metadata["collection_image"] = normalize_text(
-        collection_image,
-        "collection_image",
-        MAX_URI_LENGTH,
-    )
-    metadata["collection_website"] = normalize_text(
-        collection_website,
-        "collection_website",
-        MAX_URI_LENGTH,
-    )
-    metadata["operator"] = operator_address
+    metadata["operator"] = require_address(operator_address or ctx.caller, "operator_address")
+    set_metadata("collection_name", collection_name)
+    set_metadata("collection_symbol", collection_symbol)
+    set_metadata("collection_description", collection_description)
+    set_metadata("collection_image", collection_image)
+    set_metadata("collection_website", collection_website)
+    set_metadata("open_minting", False)
 
 
-def normalize_text(value: str, label: str, max_length: int):
-    if value is None:
-        return ""
-    assert isinstance(value, str), label + " must be a string."
-    assert len(value) <= max_length, label + " is too long."
-    return value
-
-
-def to_decimal(value):
-    if value is None or value == "":
-        return ZERO
-    if isinstance(value, str):
-        return decimal(value)
-    return decimal(str(value))
+def require_address(address: str, label: str):
+    assert address != "", label + " must not be empty."
+    key = address.strip().lower()
+    assert address == key or len(key) != 64 or key.strip(HEX_CHARS) != "", (
+        "Account key must use canonical lowercase hex."
+    )
+    return address
 
 
 def require_operator():
-    assert ctx.caller == collection_operator.get(), "Only operator can perform this action."
+    assert ctx.caller == metadata["operator"], "Only the operator can do this."
 
 
-def require_non_empty_address(address: str, label: str = "address"):
-    assert isinstance(address, str) and address != "", label + " must be non-empty."
-    require_canonical_hex_account(address)
-
-
-def validate_identifier(value: str, label: str, max_length: int):
-    assert isinstance(value, str) and value != "", label + " must be non-empty."
-    assert len(value) <= max_length, label + " is too long."
-    assert ":" not in value and "." not in value, label + " contains invalid characters."
-    return value
-
-
-def validate_token_id(token_id: str):
-    return validate_identifier(token_id, "token_id", MAX_TOKEN_ID_LENGTH)
-
-
-def validate_palette_id(palette_id: str):
-    return validate_identifier(palette_id, "palette_id", MAX_PALETTE_ID_LENGTH)
-
-
-def normalize_color(color: str):
-    assert isinstance(color, str), "color must be a string."
-    assert color != "", "color must be non-empty."
-    assert len(color) <= MAX_COLOR_LENGTH, "color is too long."
-
-    normalized = color.lower()
-    if normalized == "transparent":
-        return normalized
-
-    assert normalized[0] == "#", "color must be hex or transparent."
-    assert len(normalized) == 4 or len(normalized) == 7 or len(normalized) == 9, (
-        "color must be #rgb, #rrggbb, #rrggbbaa, or transparent."
-    )
-    for index in range(1, len(normalized)):
-        assert normalized[index] in HEX_CHARS, "color contains invalid hex."
-    return normalized
-
-
-def require_palette(palette_id: str):
-    validate_palette_id(palette_id)
-    size = palettes[palette_id, "size"]
-    assert size != "" and size > 0, "Palette does not exist."
-    return size
-
-
-def require_unlocked_palette(palette_id: str):
-    assert palettes[palette_id, "locked"] is not True, "Palette is locked."
-
-
-def validate_pixel_grid(
-    palette_id: str,
-    width: int,
-    height: int,
-    frame_count: int,
-    frame_delay_ms: int,
-    pixels: str,
-):
-    palette_size = require_palette(palette_id)
-    assert palettes[palette_id, "locked"] is True, "Palette must be locked before mint."
-    assert width > 0 and width <= MAX_PIXEL_DIMENSION, "width is out of range."
-    assert height > 0 and height <= MAX_PIXEL_DIMENSION, "height is out of range."
-    assert frame_count > 0 and frame_count <= MAX_FRAME_COUNT, (
-        "frame_count is out of range."
-    )
-    assert frame_delay_ms >= 0 and frame_delay_ms <= MAX_FRAME_DELAY_MS, (
-        "frame_delay_ms is out of range."
-    )
-    if frame_count > 1:
-        assert frame_delay_ms > 0, "Animated pixel grids need a frame delay."
-
-    assert isinstance(pixels, str), "pixels must be a string."
-    total_pixels = width * height * frame_count
-    assert total_pixels <= MAX_PIXEL_DATA_LENGTH, "Pixel data is too large."
-    assert len(pixels) == total_pixels, "Pixel data length does not match dimensions."
-
-    # strip() removes every leading and trailing character in its argument, so
-    # it leaves nothing exactly when every pixel is in it. One call checks all
-    # pixels; a loop per pixel exceeds the transaction chi cap at full size.
-    assert pixels.strip(PIXEL_ALPHABET) == "", (
-        "Pixel data contains invalid palette index."
-    )
-    assert pixels.strip(PIXEL_ALPHABET[:palette_size]) == "", (
-        "Pixel data references a missing palette color."
-    )
-    return total_pixels
-
-
-def pixel_grid_hash_source(
-    palette_id: str,
-    width: int,
-    height: int,
-    frame_count: int,
-    frame_delay_ms: int,
-    pixels: str,
-):
-    return (
-        PIXELGRID_SCHEMA
-        + ":"
-        + palette_id
-        + ":"
-        + str(width)
-        + ":"
-        + str(height)
-        + ":"
-        + str(frame_count)
-        + ":"
-        + str(frame_delay_ms)
-        + ":"
-        + pixels
-    )
-
-
-def require_token(token_id: str):
-    validate_token_id(token_id)
+def require_owner(token_id: str):
     owner = owners[token_id]
     assert owner != "", "Token does not exist."
     return owner
 
 
-def require_unminted_token(token_id: str):
-    validate_token_id(token_id)
-    assert not minted[token_id], "Token already exists."
-
-
-def require_content_editor(token_id: str):
-    owner = require_token(token_id)
-    assert (
-        ctx.caller == collection_operator.get()
-        or ctx.caller == token_data[token_id, "creator"]
-        or ctx.caller == owner
-    ), "Only token owner, creator, or operator can edit unlocked content."
-
-
-def require_unlocked_content(token_id: str):
-    assert token_data[token_id, "content_locked"] is not True, "Token content is locked."
-
-
-def is_authorized(owner: str, spender: str, token_id: str):
-    return (
-        spender == owner
-        or approvals[token_id] == spender
-        or operator_approvals[owner, spender]
-    )
-
-
-def require_authorized(token_id: str, spender: str):
-    owner = require_token(token_id)
-    assert is_authorized(owner, spender, token_id), "Not authorized for token."
+def require_calling_owner(token_id: str):
+    owner = require_owner(token_id)
+    assert ctx.caller == owner, "Only the owner can do this."
     return owner
 
 
-def require_transferable(token_id: str):
-    assert token_data[token_id, "content_locked"] is True, (
-        "Token content must be locked before transfer."
+def require_owner_or_operator(token_id: str):
+    owner = require_owner(token_id)
+    assert ctx.caller == owner or operator_approvals[owner, ctx.caller], (
+        "Not authorized for this token."
     )
+    return owner
 
 
-def store_common_metadata(
-    token_id: str,
-    to: str,
-    name: str,
-    description: str,
-    mime_type: str,
-    encoding: str,
-    uri: str,
-    content_hash: str,
-    royalty_receiver: str,
-    royalty_bps: int,
-    chunk_count: int,
-    content_locked: bool,
-):
-    require_unminted_token(token_id)
-    require_non_empty_address(to, "to")
+def require_spender(token_id: str):
+    if approvals[token_id] == ctx.caller:
+        return require_owner(token_id)
+    return require_owner_or_operator(token_id)
 
-    if royalty_bps is None:
-        royalty_bps = 0
-    if chunk_count is None:
-        chunk_count = 0
-    if content_hash is None:
-        content_hash = ""
 
-    assert royalty_bps >= 0 and royalty_bps <= 10000, "royalty_bps is out of range."
-    assert chunk_count >= 0 and chunk_count <= MAX_CHUNK_COUNT, "chunk_count is out of range."
+def require_complete(token_id: str):
+    assert token_data[token_id]["content_locked"], "The token's file is not complete."
 
-    receiver = royalty_receiver
-    if receiver is None or receiver == "":
-        receiver = to
 
-    token_data[token_id, "name"] = normalize_text(name, "name", MAX_NAME_LENGTH)
-    token_data[token_id, "description"] = normalize_text(
-        description,
-        "description",
-        MAX_DESCRIPTION_LENGTH,
+def set_metadata(key: str, value: Any):
+    if key == "open_minting":
+        assert isinstance(value, bool), "open_minting must be true or false."
+    else:
+        assert isinstance(value, str) and len(value) <= MAX_TEXT_LENGTH, (
+            key + " must be text of at most 512 characters."
+        )
+    metadata[key] = value
+
+
+# The caller has checked and filled in the fields that depend on the kind of artwork.
+def create_token(token_id: str, to: str, content: str, details: dict):
+    assert ctx.caller == metadata["operator"] or metadata["open_minting"], (
+        "Only the operator can mint in this collection."
     )
-    token_data[token_id, "mime_type"] = normalize_text(
-        mime_type,
-        "mime_type",
-        MAX_MIME_TYPE_LENGTH,
+    assert token_id != "" and len(token_id) <= MAX_TOKEN_ID_LENGTH, (
+        "token_id must have 1 to 128 characters."
     )
-    token_data[token_id, "encoding"] = normalize_text(
-        encoding,
-        "encoding",
-        MAX_ENCODING_LENGTH,
-    )
-    token_data[token_id, "uri"] = normalize_text(uri, "uri", MAX_URI_LENGTH)
-    token_data[token_id, "creator"] = ctx.caller
-    token_data[token_id, "created"] = now
-    token_data[token_id, "content_hash"] = normalize_text(
-        content_hash,
-        "content_hash",
-        MAX_CONTENT_HASH_LENGTH,
-    )
-    token_data[token_id, "chunk_count"] = chunk_count
-    token_data[token_id, "content_locked"] = content_locked
-    token_data[token_id, "royalty_receiver"] = receiver
-    token_data[token_id, "royalty_bps"] = royalty_bps
-    token_data[token_id, "likes"] = 0
+    assert ":" not in token_id and "." not in token_id, "token_id must not contain ':' or '.'."
+    assert token_data[token_id] == "", "Token already exists."
+    require_address(to, "to")
 
+    assert len(details["name"]) <= MAX_NAME_LENGTH, "name is too long."
+    assert len(details["description"]) <= MAX_TEXT_LENGTH, "description is too long."
+    assert 0 <= details["royalty_bps"] <= 10000, "royalty_bps must be from 0 to 10000."
+    if details["royalty_receiver"] == "":
+        details["royalty_receiver"] = to
+    else:
+        require_address(details["royalty_receiver"], "royalty_receiver")
+    if details["attributes"]:
+        # join() accepts text only.
+        names = "".join(details["attributes"])
+        values = details["attributes"].values()
+        assert "" not in details["attributes"] and "" not in values, (
+            "An attribute needs a name and a value."
+        )
+        assert len(names + "".join(values)) <= MAX_ATTRIBUTES_LENGTH, "attributes are too long."
+    else:
+        details["attributes"] = {}
+    details["creator"] = ctx.caller
+    details["created"] = now
+
+    token_data[token_id] = details
+    if content != "":
+        content_chunks[token_id, 0] = content
     owners[token_id] = to
-    minted[token_id] = True
     balances[to] += 1
     token_count.set(token_count.get() + 1)
-
     TransferEvent({"from": "", "to": to, "token_id": token_id})
-    MetadataUpdateEvent({"token_id": token_id, "key": "mint"})
+    return token_id
 
 
-def transfer_internal(token_id: str, from_address: str, to: str):
-    require_non_empty_address(to, "to")
-    assert from_address != to, "Cannot transfer to current owner."
-    require_transferable(token_id)
+def end_ownership(token_id: str, owner: str):
+    balances[owner] -= 1
+    if approvals[token_id] != "":
+        approvals[token_id] = None
+    if listings[token_id] != "":
+        listings[token_id] = None
 
+
+def move_token(token_id: str, owner: str, to: str):
+    require_address(to, "to")
+    assert to != owner, "This account already owns the token."
+    require_complete(token_id)
+    end_ownership(token_id, owner)
     owners[token_id] = to
-    balances[from_address] -= 1
     balances[to] += 1
-    approvals[token_id] = ""
-    clear_listing(token_id)
-
-    TransferEvent({"from": from_address, "to": to, "token_id": token_id})
-
-
-def clear_listing(token_id: str):
-    listings[token_id, "seller"] = ""
-    listings[token_id, "currency_contract"] = ""
-    listings[token_id, "price"] = ZERO
-    listings[token_id, "reserved_for"] = ""
-
-
-def require_payment_token(currency_contract: str):
-    assert importlib.exists(currency_contract), "Payment token contract does not exist."
-    assert importlib.enforce_interface(currency_contract, TOKEN_PAYMENT_INTERFACE), (
-        "Payment token contract does not satisfy the required interface."
-    )
-    return importlib.import_module(currency_contract)
-
-
-def royalty_amount_for(token_id: str, sale_price):
-    bps = to_decimal(token_data[token_id, "royalty_bps"])
-    if bps <= ZERO:
-        return ZERO
-    return sale_price * bps / TEN_THOUSAND
+    TransferEvent({"from": owner, "to": to, "token_id": token_id})
 
 
 @export
 def change_metadata(key: str, value: Any):
     require_operator()
-    assert key not in RESERVED_COLLECTION_KEYS, "Cannot change reserved metadata key."
-    if key == "operator":
-        require_non_empty_address(value, "operator")
-    metadata[key] = value
-    if key == "operator":
-        collection_operator.set(value)
+    assert key not in ("standard", "operator"), key + " cannot be changed here."
+    set_metadata(key, value)
 
 
 @export
 def change_operator(new_operator: str):
     require_operator()
-    require_non_empty_address(new_operator, "new_operator")
-    collection_operator.set(new_operator)
-    metadata["operator"] = new_operator
-    return new_operator
-
-
-@export
-def create_palette(
-    palette_id: str,
-    colors: list,
-    name: str = "",
-    locked: bool = True,
-):
-    require_operator()
-    validate_palette_id(palette_id)
-    assert palettes[palette_id, "size"] == "", "Palette already exists."
-    assert isinstance(colors, list), "colors must be a list."
-    assert len(colors) > 0 and len(colors) <= MAX_PALETTE_SIZE, (
-        "colors length is out of range."
-    )
-
-    palettes[palette_id, "name"] = normalize_text(
-        name,
-        "palette_name",
-        MAX_PALETTE_NAME_LENGTH,
-    )
-    palettes[palette_id, "creator"] = ctx.caller
-    palettes[palette_id, "created"] = now
-    palettes[palette_id, "locked"] = False
-    for index in range(len(colors)):
-        palettes[palette_id, index] = normalize_color(colors[index])
-    palettes[palette_id, "size"] = len(colors)
-    palettes[palette_id, "locked"] = locked is True
-
-    PaletteUpdatedEvent({"palette_id": palette_id, "key": "create"})
-    return palette_id
-
-
-@export
-def set_palette_color(palette_id: str, index: int, color: str):
-    require_operator()
-    size = require_palette(palette_id)
-    require_unlocked_palette(palette_id)
-    assert index >= 0 and index < size, "Palette index is out of range."
-    palettes[palette_id, index] = normalize_color(color)
-    PaletteUpdatedEvent({"palette_id": palette_id, "key": "color"})
-
-
-@export
-def lock_palette(palette_id: str):
-    require_operator()
-    require_palette(palette_id)
-    palettes[palette_id, "locked"] = True
-    PaletteUpdatedEvent({"palette_id": palette_id, "key": "locked"})
-
-
-@export
-def palette_info(palette_id: str):
-    size = require_palette(palette_id)
-    return {
-        "palette_id": palette_id,
-        "name": palettes[palette_id, "name"],
-        "size": size,
-        "locked": palettes[palette_id, "locked"],
-        "creator": palettes[palette_id, "creator"],
-        "created": palettes[palette_id, "created"],
-    }
-
-
-@export
-def palette_color(palette_id: str, index: int):
-    size = require_palette(palette_id)
-    assert index >= 0 and index < size, "Palette index is out of range."
-    return palettes[palette_id, index]
+    metadata["operator"] = require_address(new_operator, "new_operator")
 
 
 @export
@@ -582,34 +256,43 @@ def mint(
     uri: str = "",
     royalty_receiver: str = "",
     royalty_bps: int = 0,
+    attributes: dict = None,
+    chunk_count: int = 1,
 ):
-    require_operator()
-    if content_hash is None:
-        content_hash = ""
-    normalized_content = normalize_text(content, "content", MAX_CONTENT_LENGTH)
-    if normalized_content != "":
-        computed_hash = hashlib.sha256_text(normalized_content)
-        if content_hash == "":
-            content_hash = computed_hash
-        else:
-            assert content_hash == computed_hash, "content_hash does not match content."
+    assert 1 <= chunk_count <= MAX_CHUNK_COUNT, "chunk_count must be from 1 to 10."
+    assert len(content) <= MAX_CONTENT_LENGTH, "content is too long."
+    assert len(mime_type + encoding + uri + content_hash) <= MAX_FORMAT_LENGTH, (
+        "mime_type, encoding, uri and content_hash are too long."
+    )
+    if chunk_count > 1:
+        # The file is checked against this hash when its last part arrives.
+        assert content_hash != "", "content_hash is required for a file in parts."
+        assert content != "", "content must not be empty."
+    elif content != "":
+        computed_hash = hashlib.sha256_text(content)
+        assert content_hash == "" or content_hash == computed_hash, (
+            "content_hash does not match the content."
+        )
+        content_hash = computed_hash
 
-    store_common_metadata(
+    return create_token(
         token_id,
         to,
-        name,
-        description,
-        mime_type,
-        encoding,
-        uri,
-        content_hash,
-        royalty_receiver,
-        royalty_bps,
-        0,
-        True,
+        content,
+        {
+            "name": name,
+            "description": description,
+            "mime_type": mime_type,
+            "encoding": encoding,
+            "uri": uri,
+            "content_hash": content_hash,
+            "chunk_count": chunk_count,
+            "content_locked": chunk_count == 1,
+            "royalty_receiver": royalty_receiver,
+            "royalty_bps": royalty_bps,
+            "attributes": attributes,
+        },
     )
-    token_data[token_id, "content"] = normalized_content
-    return token_id
 
 
 @export
@@ -617,7 +300,7 @@ def mint_pixel_grid(
     token_id: str,
     to: str,
     name: str,
-    palette_id: str,
+    palette: str,
     width: int,
     height: int,
     frame_count: int,
@@ -626,122 +309,82 @@ def mint_pixel_grid(
     description: str = "",
     royalty_receiver: str = "",
     royalty_bps: int = 0,
+    attributes: dict = None,
 ):
-    require_operator()
-    normalized_pixels = normalize_text(pixels, "pixels", MAX_PIXEL_DATA_LENGTH)
-    validate_pixel_grid(
-        palette_id,
-        width,
-        height,
-        frame_count,
-        frame_delay_ms,
-        normalized_pixels,
+    assert 1 <= width <= MAX_PIXEL_DIMENSION and 1 <= height <= MAX_PIXEL_DIMENSION, (
+        "width and height must be from 1 to 512."
     )
+    assert 1 <= frame_count <= MAX_FRAME_COUNT, "frame_count must be from 1 to 64."
+    assert 0 <= frame_delay_ms <= MAX_FRAME_DELAY_MS, "frame_delay_ms must be from 0 to 10000."
+    assert frame_count == 1 or frame_delay_ms > 0, "Animated pixel grids need a frame delay."
+    pixel_count = width * height * frame_count
+    assert pixel_count <= MAX_CONTENT_LENGTH, "content is too long."
+    assert len(pixels) == pixel_count, "pixels must fill every frame."
 
-    store_common_metadata(
+    # A palette is one text of eight hex digits per color: red, green, blue, opacity.
+    color_count = len(palette) // 8
+    assert 1 <= color_count <= 64 and len(palette) == color_count * 8, (
+        "A palette has 1 to 64 colors of eight hex digits."
+    )
+    assert palette.strip(HEX_CHARS) == "", "A palette uses lowercase hex digits only."
+    assert pixels.strip(PIXEL_ALPHABET[:color_count]) == "", (
+        "A pixel uses a color that is not in the palette."
+    )
+    # Pixels are added with +, since formatting them costs far more chi.
+    header = f"{PIXELGRID_SCHEMA}:{palette}:{width}:{height}:{frame_count}:{frame_delay_ms}:"
+
+    return create_token(
         token_id,
         to,
-        name,
-        description,
-        PIXELGRID_MIME_TYPE,
-        PIXELGRID_ENCODING,
-        "",
-        hashlib.sha256_text(
-            pixel_grid_hash_source(
-                palette_id,
-                width,
-                height,
-                frame_count,
-                frame_delay_ms,
-                normalized_pixels,
-            )
-        ),
-        royalty_receiver,
-        royalty_bps,
-        0,
-        True,
+        pixels,
+        {
+            "name": name,
+            "description": description,
+            "mime_type": "application/x.xian.pixelgrid",
+            "encoding": "palette-index-64",
+            "uri": "",
+            "content_hash": hashlib.sha256_text(header + pixels),
+            "chunk_count": 1,
+            "content_locked": True,
+            "royalty_receiver": royalty_receiver,
+            "royalty_bps": royalty_bps,
+            "attributes": attributes,
+            "render_schema": PIXELGRID_SCHEMA,
+            "palette": palette,
+            "width": width,
+            "height": height,
+            "frame_count": frame_count,
+            "frame_delay_ms": frame_delay_ms,
+        },
     )
-    token_data[token_id, "content"] = normalized_pixels
-    token_data[token_id, "render_schema"] = PIXELGRID_SCHEMA
-    token_data[token_id, "palette_id"] = palette_id
-    token_data[token_id, "width"] = width
-    token_data[token_id, "height"] = height
-    token_data[token_id, "frame_count"] = frame_count
-    token_data[token_id, "frame_delay_ms"] = frame_delay_ms
-    token_data[token_id, "pixel_encoding"] = PIXELGRID_ENCODING
-    MetadataUpdateEvent({"token_id": token_id, "key": "pixel_grid"})
-    return token_id
 
 
-@export
-def mint_chunked(
-    token_id: str,
-    to: str,
-    name: str,
-    description: str,
-    mime_type: str,
-    encoding: str,
-    content_hash: str,
-    chunk_count: int,
-    uri: str = "",
-    royalty_receiver: str = "",
-    royalty_bps: int = 0,
-):
-    require_operator()
-    if content_hash is None:
-        content_hash = ""
-    assert content_hash != "", "content_hash is required for chunked content."
-    store_common_metadata(
-        token_id,
-        to,
-        name,
-        description,
-        mime_type,
-        encoding,
-        uri,
-        content_hash,
-        royalty_receiver,
-        royalty_bps,
-        chunk_count,
-        False,
-    )
-    token_data[token_id, "content"] = ""
-    return token_id
-
-
+# Adds the next part of a large file, or replaces an earlier one.
 @export
 def set_content_chunk(token_id: str, chunk_index: int, content: str):
-    require_content_editor(token_id)
-    require_unlocked_content(token_id)
-    chunk_count = token_data[token_id, "chunk_count"]
-    assert chunk_count > 0, "Token is not chunked."
-    assert chunk_index >= 0 and chunk_index < chunk_count, "chunk_index is out of range."
-    content_chunks[token_id, chunk_index] = normalize_text(
-        content,
-        "content",
-        MAX_CHUNK_LENGTH,
+    owner = require_owner(token_id)
+    details = token_data[token_id]
+    assert ctx.caller == owner or ctx.caller == details["creator"], (
+        "Only the owner or creator can do this."
     )
-    MetadataUpdateEvent({"token_id": token_id, "key": "content_chunk"})
+    assert not details["content_locked"], "The token's file is final."
+    count = details["chunk_count"]
+    assert 0 <= chunk_index < count, "chunk_index is out of range."
+    assert chunk_index == 0 or content_chunks[token_id, chunk_index - 1] != "", (
+        "The part before it is missing."
+    )
+    assert content != "", "content must not be empty."
+    assert len(content) <= MAX_CONTENT_LENGTH, "content is too long."
+    content_chunks[token_id, chunk_index] = content
 
-
-@export
-def lock_content(token_id: str):
-    require_content_editor(token_id)
-    require_unlocked_content(token_id)
-    chunk_count = token_data[token_id, "chunk_count"]
-    for chunk_index in range(chunk_count):
-        assert content_chunks[token_id, chunk_index] != "", "Missing content chunk."
-    token_data[token_id, "content_locked"] = True
-    MetadataUpdateEvent({"token_id": token_id, "key": "content_locked"})
-
-
-@export
-def set_token_field(token_id: str, key: str, value: Any):
-    require_content_editor(token_id)
-    require_unlocked_content(token_id)
-    assert key not in RESERVED_TOKEN_FIELDS, "Cannot change reserved token field."
-    token_data[token_id, key] = value
-    MetadataUpdateEvent({"token_id": token_id, "key": key})
+    if chunk_index == count - 1:
+        parts = [content_chunks[token_id, index] for index in range(count)]
+        assert hashlib.sha256_text("".join(parts)) == details["content_hash"], (
+            "The file does not match its content_hash."
+        )
+        details["content_locked"] = True
+        token_data[token_id] = details
+        MetadataUpdateEvent({"token_id": token_id, "key": "content_locked"})
 
 
 @export
@@ -751,61 +394,45 @@ def balance_of(owner: str):
 
 @export
 def owner_of(token_id: str):
-    return require_token(token_id)
+    return require_owner(token_id)
 
 
 @export
 def exists(token_id: str):
-    validate_token_id(token_id)
     return owners[token_id] != ""
 
 
 @export
 def transfer(token_id: str, to: str):
-    owner = require_token(token_id)
-    assert owner == ctx.caller, "Only owner can transfer directly."
-    transfer_internal(token_id, owner, to)
+    move_token(token_id, require_calling_owner(token_id), to)
 
 
 @export
 def approve(token_id: str, to: str):
-    owner = require_token(token_id)
-    assert to != owner, "Cannot approve current owner."
-    assert (
-        ctx.caller == owner or operator_approvals[owner, ctx.caller]
-    ), "Not authorized to approve token."
-    approvals[token_id] = to
+    owner = require_owner_or_operator(token_id)
+    assert to != owner, "This account already owns the token."
+    approvals[token_id] = require_address(to, "to")
     ApprovalEvent({"owner": owner, "spender": to, "token_id": token_id})
 
 
 @export
 def revoke(token_id: str):
-    owner = require_token(token_id)
-    assert (
-        ctx.caller == owner or operator_approvals[owner, ctx.caller]
-    ), "Not authorized to revoke token approval."
-    approvals[token_id] = ""
+    owner = require_owner_or_operator(token_id)
+    approvals[token_id] = None
     ApprovalEvent({"owner": owner, "spender": "", "token_id": token_id})
 
 
 @export
 def get_approved(token_id: str):
-    require_token(token_id)
+    require_owner(token_id)
     return approvals[token_id]
 
 
 @export
 def set_approval_for_all(operator: str, approved: bool):
-    require_non_empty_address(operator, "operator")
-    assert operator != ctx.caller, "Cannot approve self as operator."
-    operator_approvals[ctx.caller, operator] = approved
-    ApprovalForAllEvent(
-        {
-            "owner": ctx.caller,
-            "operator": operator,
-            "approved": approved,
-        }
-    )
+    assert operator != ctx.caller, "Cannot approve your own account."
+    operator_approvals[ctx.caller, require_address(operator, "operator")] = approved
+    ApprovalForAllEvent({"owner": ctx.caller, "operator": operator, "approved": approved})
 
 
 @export
@@ -815,186 +442,97 @@ def is_approved_for_all(owner: str, operator: str):
 
 @export
 def transfer_from(token_id: str, to: str, main_account: str):
-    owner = require_authorized(token_id, ctx.caller)
-    assert owner == main_account, "main_account is not token owner."
-    transfer_internal(token_id, owner, to)
+    owner = require_spender(token_id)
+    assert owner == main_account, "main_account does not own the token."
+    move_token(token_id, owner, to)
 
 
 @export
 def burn(token_id: str):
-    owner = require_authorized(token_id, ctx.caller)
-    owners[token_id] = ""
-    balances[owner] -= 1
+    owner = require_spender(token_id)
+    end_ownership(token_id, owner)
+    owners[token_id] = None
     token_count.set(token_count.get() - 1)
-    approvals[token_id] = ""
-    clear_listing(token_id)
     TransferEvent({"from": owner, "to": "", "token_id": token_id})
 
 
 @export
 def token_metadata(token_id: str):
-    owner = require_token(token_id)
-    return {
-        "token_id": token_id,
-        "owner": owner,
-        "creator": token_data[token_id, "creator"],
-        "created": token_data[token_id, "created"],
-        "name": token_data[token_id, "name"],
-        "description": token_data[token_id, "description"],
-        "mime_type": token_data[token_id, "mime_type"],
-        "encoding": token_data[token_id, "encoding"],
-        "uri": token_data[token_id, "uri"],
-        "content": token_data[token_id, "content"],
-        "content_hash": token_data[token_id, "content_hash"],
-        "chunk_count": token_data[token_id, "chunk_count"],
-        "content_locked": token_data[token_id, "content_locked"],
-        "royalty_receiver": token_data[token_id, "royalty_receiver"],
-        "royalty_bps": token_data[token_id, "royalty_bps"],
-        "likes": token_data[token_id, "likes"],
-        "proof": token_data[token_id, "proof"],
-        "render_schema": token_data[token_id, "render_schema"],
-        "palette_id": token_data[token_id, "palette_id"],
-        "width": token_data[token_id, "width"],
-        "height": token_data[token_id, "height"],
-        "frame_count": token_data[token_id, "frame_count"],
-        "frame_delay_ms": token_data[token_id, "frame_delay_ms"],
-        "pixel_encoding": token_data[token_id, "pixel_encoding"],
-    }
-
-
-@export
-def pixel_grid_info(token_id: str):
-    require_token(token_id)
-    assert token_data[token_id, "render_schema"] == PIXELGRID_SCHEMA, (
-        "Token is not a pixel grid."
-    )
-    return {
-        "token_id": token_id,
-        "render_schema": token_data[token_id, "render_schema"],
-        "palette_id": token_data[token_id, "palette_id"],
-        "width": token_data[token_id, "width"],
-        "height": token_data[token_id, "height"],
-        "frame_count": token_data[token_id, "frame_count"],
-        "frame_delay_ms": token_data[token_id, "frame_delay_ms"],
-        "pixel_encoding": token_data[token_id, "pixel_encoding"],
-        "content": token_data[token_id, "content"],
-        "content_hash": token_data[token_id, "content_hash"],
-    }
-
-
-@export
-def content_chunk(token_id: str, chunk_index: int):
-    require_token(token_id)
-    chunk_count = token_data[token_id, "chunk_count"]
-    assert chunk_index >= 0 and chunk_index < chunk_count, "chunk_index is out of range."
-    return content_chunks[token_id, chunk_index]
+    owner = require_owner(token_id)
+    details = token_data[token_id]
+    details["token_id"] = token_id
+    details["owner"] = owner
+    # A file in parts is too large to return; read content_chunks instead.
+    details["content"] = content_chunks[token_id, 0] if details["chunk_count"] == 1 else ""
+    details["likes"] = likes[token_id]
+    details["proof"] = proofs[token_id, owner]
+    return details
 
 
 @export
 def contract_metadata():
-    return {
-        "standard": metadata["standard"],
-        "collection_name": metadata["collection_name"],
-        "collection_symbol": metadata["collection_symbol"],
-        "collection_description": metadata["collection_description"],
-        "collection_image": metadata["collection_image"],
-        "collection_website": metadata["collection_website"],
-        "operator": metadata["operator"],
-        "token_count": token_count.get(),
-    }
+    result = {"token_count": token_count.get()}
+    for key in (
+        "standard",
+        "collection_name",
+        "collection_symbol",
+        "collection_description",
+        "collection_image",
+        "collection_website",
+        "operator",
+        "open_minting",
+    ):
+        result[key] = metadata[key]
+    return result
 
 
 @export
-def list_for_sale(
-    token_id: str,
-    currency_contract: str,
-    price: decimal,
-    reserved_for: str = "",
-):
-    owner = require_token(token_id)
-    assert owner == ctx.caller, "Only owner can list token."
-    require_transferable(token_id)
-    require_payment_token(currency_contract)
-    price_value = to_decimal(price)
-    assert price_value > ZERO, "price must be greater than zero."
-
-    listings[token_id, "seller"] = owner
-    listings[token_id, "currency_contract"] = currency_contract
-    listings[token_id, "price"] = price_value
-    listings[token_id, "reserved_for"] = normalize_text(
-        reserved_for,
-        "reserved_for",
-        MAX_CONTENT_HASH_LENGTH,
-    )
+def list_for_sale(token_id: str, price: decimal, reserved_for: str = ""):
+    owner = require_calling_owner(token_id)
+    require_complete(token_id)
+    assert price > 0, "price must be greater than zero."
+    if reserved_for != "":
+        require_address(reserved_for, "reserved_for")
+    listings[token_id] = {"seller": owner, "price": price, "reserved_for": reserved_for}
     TokenListedEvent(
-        {
-            "token_id": token_id,
-            "seller": owner,
-            "currency_contract": currency_contract,
-            "price": price_value,
-            "reserved_for": listings[token_id, "reserved_for"],
-        }
+        {"token_id": token_id, "seller": owner, "price": price, "reserved_for": reserved_for}
     )
 
 
 @export
 def cancel_listing(token_id: str):
-    owner = require_token(token_id)
-    assert owner == ctx.caller, "Only owner can cancel listing."
-    clear_listing(token_id)
+    require_calling_owner(token_id)
+    listings[token_id] = None
 
 
 @export
-def listing_info(token_id: str):
-    require_token(token_id)
-    return {
-        "seller": listings[token_id, "seller"],
-        "currency_contract": listings[token_id, "currency_contract"],
-        "price": listings[token_id, "price"],
-        "reserved_for": listings[token_id, "reserved_for"],
-    }
+def buy(token_id: str, price: decimal):
+    listing = listings[token_id]
+    assert listing != "", "Token is not for sale."
+    assert listing["price"] == price, "The price has changed."
+    assert listing["reserved_for"] in ("", ctx.caller), "Token is reserved for another buyer."
 
+    seller = listing["seller"]
+    details = token_data[token_id]
+    royalty_amount = decimal(0)
+    if details["royalty_receiver"] != seller:
+        # Apply the exact rate before multiplying to avoid intermediate overflow.
+        royalty_amount = price * (decimal(details["royalty_bps"]) / 10000)
 
-@export
-def buy(token_id: str):
-    seller = require_token(token_id)
-    assert listings[token_id, "seller"] == seller, "Token is not listed."
-    buyer = ctx.caller
-    reserved_for = listings[token_id, "reserved_for"]
-    if reserved_for != "":
-        assert buyer == reserved_for, "Token is reserved for another buyer."
+    move_token(token_id, seller, ctx.caller)
+    currency = importlib.import_module(PAYMENT_TOKEN)
+    for receiver, amount in (
+        (details["royalty_receiver"], royalty_amount),
+        (seller, price - royalty_amount),
+    ):
+        if amount > 0:
+            currency.transfer_from(amount=amount, to=receiver, main_account=ctx.caller)
 
-    currency_contract = listings[token_id, "currency_contract"]
-    payment_token = require_payment_token(currency_contract)
-    price = to_decimal(listings[token_id, "price"])
-    royalty_amount = royalty_amount_for(token_id, price)
-    royalty_receiver = token_data[token_id, "royalty_receiver"]
-    seller_amount = price - royalty_amount
-
-    if royalty_amount > ZERO and royalty_receiver != seller:
-        payment_token.transfer_from(
-            amount=royalty_amount,
-            to=royalty_receiver,
-            main_account=buyer,
-        )
-    else:
-        seller_amount = price
-        royalty_amount = ZERO
-
-    if seller_amount > ZERO:
-        payment_token.transfer_from(
-            amount=seller_amount,
-            to=seller,
-            main_account=buyer,
-        )
-
-    transfer_internal(token_id, seller, buyer)
     TokenSaleEvent(
         {
             "token_id": token_id,
             "seller": seller,
-            "buyer": buyer,
-            "currency_contract": currency_contract,
+            "buyer": ctx.caller,
             "price": price,
             "royalty_amount": royalty_amount,
         }
@@ -1002,36 +540,19 @@ def buy(token_id: str):
 
 
 @export
-def royalty_info(token_id: str, sale_price: decimal):
-    require_token(token_id)
-    price = to_decimal(sale_price)
-    amount = royalty_amount_for(token_id, price)
-    return {
-        "receiver": token_data[token_id, "royalty_receiver"],
-        "royalty_bps": token_data[token_id, "royalty_bps"],
-        "amount": amount,
-    }
-
-
-@export
 def like(token_id: str):
-    require_token(token_id)
-    assert not likes[token_id, ctx.caller], "Token already liked by caller."
+    require_owner(token_id)
+    assert not likes[token_id, ctx.caller], "You already like this token."
     likes[token_id, ctx.caller] = True
-    token_data[token_id, "likes"] += 1
-    TokenLikedEvent(
-        {
-            "token_id": token_id,
-            "account": ctx.caller,
-            "likes": token_data[token_id, "likes"],
-        }
-    )
-    return token_data[token_id, "likes"]
+    count = likes[token_id] + 1
+    likes[token_id] = count
+    TokenLikedEvent({"token_id": token_id, "account": ctx.caller, "likes": count})
+    return count
 
 
 @export
 def prove_ownership(token_id: str, proof: str):
-    owner = require_token(token_id)
-    assert owner == ctx.caller, "Only owner can set ownership proof."
-    token_data[token_id, "proof"] = normalize_text(proof, "proof", MAX_PROOF_LENGTH)
+    owner = require_calling_owner(token_id)
+    assert len(proof) <= MAX_TEXT_LENGTH, "proof is too long."
+    proofs[token_id, owner] = proof
     MetadataUpdateEvent({"token_id": token_id, "key": "proof"})

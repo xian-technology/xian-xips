@@ -16,7 +16,7 @@ FUNGIBLE_SOURCES = [
     "XSC004_wrapped_token/bridge_template.py",
 ]
 BAD_RECIPIENTS = ["AB" * 32, "aB" * 32, " " + "ab" * 32, "ab" * 32 + "\n", ""]
-REFUSED = "canonical lowercase|non-empty"
+REFUSED = "canonical lowercase|non-empty|must not be empty"
 
 
 @pytest.fixture(params=FUNGIBLE_SOURCES)

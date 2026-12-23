@@ -102,77 +102,71 @@ def contract_metadata() -> dict:
 
 ## Recommended Token Metadata
 
-```python
-token_data[token_id, "name"] = "Example"
-token_data[token_id, "description"] = "On-chain asset"
-token_data[token_id, "creator"] = ctx.caller
-token_data[token_id, "created"] = now
-token_data[token_id, "mime_type"] = "image/svg+xml"
-token_data[token_id, "encoding"] = "utf8"
-token_data[token_id, "content"] = "<svg>...</svg>"
-token_data[token_id, "content_hash"] = hashlib.sha256_text(content)
-token_data[token_id, "uri"] = ""
-```
-
-For larger assets, collections may store chunks:
+`token_metadata` should use these names, so that wallets and marketplaces can
+show tokens of every collection:
 
 ```python
-content_chunks[token_id, index] = chunk
-token_data[token_id, "chunk_count"] = count
-token_data[token_id, "content_hash"] = full_payload_hash
+{
+    "name": "Example",
+    "description": "On-chain asset",
+    "creator": ctx.caller,
+    "created": now,
+    "mime_type": "image/svg+xml",
+    "encoding": "utf8",
+    "content": "<svg>...</svg>",
+    "content_hash": hashlib.sha256_text(content),
+    "uri": "",
+    "attributes": {"Background": "Blue"},
+}
 ```
+
+`attributes` is optional. It holds the traits collectors compare and search for,
+as a dictionary of text.
+
+How a collection stores this is its own choice. The reference contract keeps
+one record per token in `token_data[token_id]`, which takes one storage write
+instead of one per field, and the artwork apart from it in
+`content_chunks[token_id, index]`. Files that do not fit one transaction are
+stored in several parts there, with the number of parts in `chunk_count`.
 
 ## Optional PixelGrid Extension
 
-Pixel-art collections can expose custom palettes and compact frame data without
-making palette rendering part of the required XSC005 surface. The reference
-contract uses this storage shape:
+Pixel-art collections can store custom colors and compact frame data without
+making pixel rendering part of the required XSC005 surface. `token_metadata` of
+such a token also has:
 
 ```python
-palettes[palette_id, "size"] = 4
-palettes[palette_id, "locked"] = True
-palettes[palette_id, index] = "#ff00aa"
-
-token_data[token_id, "render_schema"] = "xian.pixelgrid.v1"
-token_data[token_id, "palette_id"] = palette_id
-token_data[token_id, "width"] = 25
-token_data[token_id, "height"] = 25
-token_data[token_id, "frame_count"] = 8
-token_data[token_id, "frame_delay_ms"] = 120
-token_data[token_id, "pixel_encoding"] = "palette-index-64"
-token_data[token_id, "content"] = "0123..."
+{
+    "render_schema": "xian.pixelgrid.v2",
+    "encoding": "palette-index-64",
+    "palette": "000000ffff00aaff",  # red, green, blue, opacity per color
+    "width": 25,
+    "height": 25,
+    "frame_count": 8,
+    "frame_delay_ms": 120,
+    "content": "0110...",
+}
 ```
 
-`palette-index-64` uses this alphabet:
+The palette has eight lowercase hexadecimal digits per color, for up to 64
+colors. `palette-index-64` uses this alphabet:
 
 ```text
 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_-
 ```
 
-Each character is one pixel whose index must be lower than the locked palette
-size. Lock palettes before minting so token art does not change after
-issuance.
+Each character is one pixel. Its position in the alphabet is the position of
+the pixel's color in the palette. Frames follow each other without a separator.
 
-For PixelGrid assets, hash a domain-separated render source:
+For PixelGrid assets, the content hash covers everything needed to draw the
+piece:
 
 ```python
-hash_source = (
-    "xian.pixelgrid.v1"
-    + ":"
-    + palette_id
-    + ":"
-    + str(width)
-    + ":"
-    + str(height)
-    + ":"
-    + str(frame_count)
-    + ":"
-    + str(frame_delay_ms)
-    + ":"
-    + pixels
-)
-token_data[token_id, "content_hash"] = hashlib.sha256_text(hash_source)
+"xian.pixelgrid.v2:<palette>:<width>:<height>:<frame_count>:<frame_delay_ms>:<pixels>"
 ```
+
+Version 1 kept palettes apart from the tokens, so an artist needed further
+transactions before the first mint.
 
 ## Expected Events
 
