@@ -27,7 +27,7 @@ live in a dedicated `approvals` hash rather than being mixed into balances.
 Initializes the contract’s state on deployment:
 
 - Assigns an initial token balance to the contract creator.
-- Stores basic token metadata (`token_name`, `token_symbol`, `token_logo_url`, `token_website`, `operator`).
+- Stores basic token metadata (`token_name`, `token_symbol`, `token_logo_url`, `token_logo_svg`, `token_website`, `operator`).
 - Sets the `minter` variable to the contract creator.
 
 No parameters; called once during contract deployment.

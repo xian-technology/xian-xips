@@ -57,11 +57,12 @@ operator = Variable()
 
 ## Recommended Metadata Keys
 
-Common metadata fields for XSC001 implementations are:
+`metadata` must hold all of these fields; use `""` for a value you don't have:
 
 - `token_name`
 - `token_symbol`
 - `token_logo_url`
+- `token_logo_svg`
 - `token_website`
 - `total_supply`
 

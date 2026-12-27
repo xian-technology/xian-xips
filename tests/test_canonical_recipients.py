@@ -40,6 +40,14 @@ def test_transfer_rejects_noncanonical_key_without_losing_tokens(token, recipien
     assert token.balance_of(address=recipient) == 0
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["token_name", "token_symbol", "token_logo_url", "token_logo_svg", "token_website"],
+)
+def test_reference_tokens_have_every_field_the_xsc001_checker_wants(token, field):
+    assert isinstance(token.metadata[field], str)
+
+
 def test_metadata_operator_cannot_change_reported_supply(token):
     supply = token.balance_of(address="sys")
     assert token.metadata["total_supply"] == supply
