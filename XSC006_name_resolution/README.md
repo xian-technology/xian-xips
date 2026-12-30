@@ -143,7 +143,8 @@ who is looking; a client may leave such images out.
 | `RecordChanged` | `name`, `key` | `value` |
 
 `RecordChanged` with an empty `value` means the record was removed. Names in
-events are lowercase.
+events are lowercase. A registry may add data of its own to these events, such as the
+price that was paid; it must not add indexed fields.
 
 An expiry has no event, because no transaction causes it. An indexer reads
 `expiry_of` and drops the name at that time. `NameRegistered` and
@@ -155,8 +156,8 @@ An expiry has no event, because no transaction causes it. An indexer reads
 - `XSC0006_registry.py`: small reference registry without fees
 - `tests/test.py`: interoperability tests, including an XSC005 avatar
 
-The [`nameservice`](https://github.com/xian-technology/xian-contracts/tree/main/contracts/nameservice)
-package in `xian-contracts` is a complete registry with paid registrations.
+The [registry of Xian Names](https://github.com/xian-technology/xian-names/tree/main/contracts)
+is a complete registry with paid registrations.
 
 ## Compatibility Notes
 
