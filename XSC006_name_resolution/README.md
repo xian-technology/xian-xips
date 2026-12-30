@@ -63,8 +63,8 @@ The return types are part of the standard, but not of the contract source.
 - `primary_name` returns a name only if `resolve` of that name returns the same
   address. Only the account itself can choose its primary name.
 - `expiry_of` returns when the name expires. It returns `None` for an active
-  name without a fixed end, for example while a registration waits for its
-  start time.
+  name without a fixed end, for example one that was bought forever, or while a
+  registration waits for its start time.
 - `get_records` returns all records of the name, or `{}` if it has none.
 - A name that is unknown, invalid or expired finds nothing: `resolve`,
   `owner_of`, `expiry_of` and `get_records` return `None` and do not fail.
