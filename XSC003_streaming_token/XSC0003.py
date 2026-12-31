@@ -316,7 +316,9 @@ def forfeit_stream(stream_id: str) -> str:
     assert ctx.caller == receiver, "Only receiver can forfeit a stream."
 
     streams[stream_id, STATUS_KEY] = STREAM_FORFEIT
-    streams[stream_id, CLOSE_KEY] = now
+    streams[stream_id, CLOSE_KEY] = min(
+        streams[stream_id, CLOSE_KEY], max(now, streams[stream_id, BEGIN_KEY])
+    )
 
     StreamForfeitEvent(
         {

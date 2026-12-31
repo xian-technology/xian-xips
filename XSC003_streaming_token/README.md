@@ -72,6 +72,9 @@ Accrual is lazy. Nothing runs between blocks. The amount due is calculated when
 `close_balance_finalize` settles an already-ended stream through its existing
 close time. `balance_finalize` can finalize a closed, fully paid stream without
 issuing another payment. A changed close time cannot precede the stream's start.
+If the receiver forfeits, the close stays within the scheduled interval. A
+forfeit before the start sets the close to the start, and a late forfeit keeps
+the original close. The event records when the receiver forfeited.
 
 ## Event Expectations
 

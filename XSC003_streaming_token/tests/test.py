@@ -310,7 +310,17 @@ class TestXSC003StreamingToken(unittest.TestCase):
         self.assertEqual(self.currency.streams[stream_id, "claimed"], 0)
         self.assertEqual(self.currency.streams[stream_id, "status"], "finalized")
 
+    def test_forfeiting_before_start_preserves_the_start_bound(self):
+        self.check_forfeit(self.create_date(2022, 12, 31), self.create_date(2023, 1, 1))
+
+    def test_forfeiting_after_close_does_not_extend_the_stream(self):
+        self.check_forfeit(self.create_date(2023, 1, 3), self.create_date(2023, 1, 2))
+
     def test_receiver_can_forfeit_stream(self):
+        now = self.create_date(2023, 1, 1, hour=12)
+        self.check_forfeit(now, now)
+
+    def check_forfeit(self, now, expected_close):
         sender = "alice"
         receiver = "bob"
         begins = self.create_date(2023, 1, 1)
@@ -324,7 +334,6 @@ class TestXSC003StreamingToken(unittest.TestCase):
             signer=sender,
         )
 
-        now = self.create_date(2023, 1, 1, hour=12)
         self.currency.forfeit_stream(
             stream_id=stream_id,
             signer=receiver,
@@ -332,4 +341,4 @@ class TestXSC003StreamingToken(unittest.TestCase):
         )
 
         self.assertEqual(self.currency.streams[stream_id, "status"], "forfeit")
-        self.assertEqual(self.currency.streams[stream_id, "closes"], now)
+        self.assertEqual(self.currency.streams[stream_id, "closes"], expected_close)
