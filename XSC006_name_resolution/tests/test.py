@@ -98,6 +98,11 @@ class TestXSC006(unittest.TestCase):
             ):
                 self.names.register(name=name, signer="bob", environment=ACTIVE)
 
+    def test_a_blank_recipient_cannot_take_a_name(self):
+        with self.assertRaisesRegex(AssertionError, "must not be empty"):
+            self.names.transfer(name="alice", to=" \t ", signer="alice", environment=ACTIVE)
+        self.assertEqual(self.names.owner_of(name="alice", environment=ACTIVE), "alice")
+
     def test_primary_name_always_resolves_back_to_the_address(self):
         def primary(address, environment=ACTIVE):
             return self.names.primary_name(address=address, environment=environment)

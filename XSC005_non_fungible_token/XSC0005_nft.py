@@ -118,8 +118,8 @@ def seed(
 
 
 def require_address(address: str, label: str):
-    assert address != "", label + " must not be empty."
     key = address.strip().lower()
+    assert key != "", label + " must not be empty."
     assert address == key or len(key) != 64 or key.strip(HEX_CHARS) != "", (
         "Account key must use canonical lowercase hex."
     )

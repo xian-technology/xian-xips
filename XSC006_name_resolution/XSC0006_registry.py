@@ -37,8 +37,8 @@ RecordChangedEvent = LogEvent(
 
 
 def require_address(address: str):
-    assert address != "", "Account must not be empty."
     key = address.strip().lower()
+    assert key != "", "Account must not be empty."
     assert address == key or len(key) != 64 or key.strip("0123456789abcdef") != "", (
         "Account key must use canonical lowercase hex."
     )

@@ -15,7 +15,7 @@ FUNGIBLE_SOURCES = [
     "XSC004_wrapped_token/XSC0004.py",
     "XSC004_wrapped_token/bridge_template.py",
 ]
-BAD_RECIPIENTS = ["AB" * 32, "aB" * 32, " " + "ab" * 32, "ab" * 32 + "\n", ""]
+BAD_RECIPIENTS = ["AB" * 32, "aB" * 32, " " + "ab" * 32, "ab" * 32 + "\n", "", " \t "]
 REFUSED = "canonical lowercase|non-empty|must not be empty"
 
 
@@ -111,7 +111,7 @@ def test_mint_rejects_noncanonical_recipient_without_changing_supply(source):
 
 
 @pytest.mark.parametrize("source", FUNGIBLE_SOURCES[2:])
-@pytest.mark.parametrize("minter", ["AB" * 32, ""])
+@pytest.mark.parametrize("minter", ["AB" * 32, "", " \n "])
 def test_minter_role_cannot_be_lost_to_a_noncanonical_key(source, minter):
     client = ContractingClient()
     client.flush()
