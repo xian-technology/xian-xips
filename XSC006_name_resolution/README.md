@@ -153,7 +153,9 @@ An expiry has no event, because no transaction causes it. An indexer reads
 ## Files
 
 - `XSC0006.py`: on-chain interface checker
-- `XSC0006_registry.py`: small reference registry without fees
+- `XSC0006_registry.py`: small reference registry without fees. A transfer to
+  the current owner fails so it cannot clear that owner's records or primary
+  name. A batch with an invalid record key leaves all records unchanged.
 - `tests/test.py`: interoperability tests, including an XSC005 avatar
 
 The [registry of Xian Names](https://github.com/xian-technology/xian-names/tree/main/contracts)

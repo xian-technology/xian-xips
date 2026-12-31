@@ -4,6 +4,7 @@
 LEASE_DAYS = 365
 MIN_NAME_LENGTH = 3
 MAX_NAME_LENGTH = 32
+RECORD_KEY_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789._-"
 
 owners = Hash(default_value="")
 expiries = Hash()
@@ -131,6 +132,7 @@ def renew(name: str):
 def transfer(name: str, to: str):
     require_address(to)
     key = require_owned_name(name)
+    assert to != ctx.caller, "This account already owns the name."
     set_owner(key, to)
     NameTransferredEvent({"name": key, "from": ctx.caller, "to": to})
 
@@ -148,6 +150,7 @@ def set_records(name: str, records: dict):
     key = require_owned_name(name)
     current = get_records(key)
     for field, value in records.items():
+        assert field != "" and field.strip(RECORD_KEY_CHARS) == "", "Invalid record key."
         if value == "":
             current.pop(field, None)
         else:

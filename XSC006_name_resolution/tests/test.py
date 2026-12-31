@@ -110,6 +110,25 @@ class TestXSC006(unittest.TestCase):
         self.assertIsNone(primary("alice"))
         self.assertIsNone(primary("bob"))
 
+    def test_self_transfer_cannot_clear_records_or_primary_name(self):
+        owner = {"name": "shop", "signer": "alice", "environment": ACTIVE}
+        self.names.set_primary_name(**owner)
+        self.names.set_records(records={"app.theme-1_a": "light"}, **owner)
+        with self.assertRaisesRegex(AssertionError, "already owns"):
+            self.names.transfer(to="alice", **owner)
+        self.assertEqual(self.names.primary_name(address="alice", environment=ACTIVE), "shop")
+        self.assertEqual(
+            self.names.get_records(name="shop", environment=ACTIVE), {"app.theme-1_a": "light"}
+        )
+
+    def test_invalid_record_does_not_publish_a_partial_edit(self):
+        owner = {"name": "shop", "signer": "alice", "environment": ACTIVE}
+        for key in ("", "UPPER", "app:theme", "my key", "é", "x/y"):
+            with self.subTest(key=key):
+                with self.assertRaisesRegex(AssertionError, "record key"):
+                    self.names.set_records(records={"url": "https://a.example", key: "x"}, **owner)
+                self.assertEqual(self.names.get_records(name="shop", environment=ACTIVE), {})
+
     def test_records_end_with_the_ownership(self):
         def records(environment=ACTIVE):
             return self.names.get_records(name="alice", environment=environment)
